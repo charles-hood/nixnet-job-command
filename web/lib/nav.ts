@@ -12,12 +12,13 @@ export const NAV = [
   { href: "/data", label: "Data & API" },
 ] as const
 
-// Old single-page links were #/queue, #/job/J-001 and so on. Map them to the new paths.
+// Old single-page links were #/queue, #/queue/J-001, #/job/J-001 and so on. Map them to the new paths.
 export function legacyHashToPath(hash: string): string | null {
   const m = hash.match(/^#\/?(.*)$/)
   if (!m || !hash.startsWith("#/")) return null
   const [route, arg] = m[1].split("/")
-  if (route === "job" && arg) return "/job?ref=" + encodeURIComponent(decodeURIComponent(arg))
+  if (arg && (route === "job" || route === "queue" || route === "stretch"))
+    return "/" + route + "?ref=" + encodeURIComponent(decodeURIComponent(arg))
   if (route === "") return "/"
   return NAV.some((n) => n.href === "/" + route) ? "/" + route : null
 }

@@ -1,11 +1,7 @@
-import { PageHeader } from "@/components/app-shell"
-import { NotPortedYet } from "@/components/placeholder"
+"use client"
+
+import { ApplyQueue } from "@/components/apply-queue"
 
 export default function Page() {
-  return (
-    <>
-      <PageHeader title="Stretch queue" description="Long-shot roles, kept apart from the main queue." />
-      <NotPortedYet legacyHash="#/stretch" />
-    </>
-  )
+  return <ApplyQueue stretch />
 }
