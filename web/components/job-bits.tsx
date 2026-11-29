@@ -71,12 +71,17 @@ export function JobLink({ job, className }: { job: Pick<Job, "ref" | "company" |
   )
 }
 
-// Links from job data only ever open as http(s) or mailto (safeUrl).
-export function ExternalLink({ href, children, className }: { href: unknown; children: React.ReactNode; className?: string }) {
+// Links from job data only ever open as http(s) or mailto (safeUrl). Passes other props through,
+// so it works as a `Button asChild` child.
+export function ExternalLink({ href, className, ...props }: Omit<React.ComponentProps<"a">, "href"> & { href: unknown }) {
   return (
-    <a href={safeUrl(href)} target="_blank" rel="noopener noreferrer" className={className ?? "text-success hover:underline"}>
-      {children}
-    </a>
+    <a
+      href={safeUrl(href)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className ?? "text-success hover:underline"}
+      {...props}
+    />
   )
 }
 
