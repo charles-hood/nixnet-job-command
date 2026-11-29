@@ -18,6 +18,13 @@ const badgeVariants = cva(
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // NixNet status colors (see globals.css). Used for job status, tier, HOT and Stretch.
+        warning: "border-warning/40 text-warning",
+        info: "border-info/40 text-info",
+        success: "border-success/40 bg-success/10 text-success",
+        highlight: "border-highlight/40 text-highlight",
+        solid: "border-success bg-success text-primary-foreground",
+        muted: "border-border text-muted-foreground",
       },
     },
     defaultVariants: {

@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next"
 
 import "./globals.css"
 import { AppShell } from "@/components/app-shell"
+import { DialogHost } from "@/components/dialogs"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
 
 // Branding is a runtime setting: the shell reads app name and logo from /api/stats.
 export const metadata: Metadata = {
@@ -24,8 +26,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning className="dark antialiased">
       <body className="font-sans">
         <ThemeProvider>
-          <AppShell>{children}</AppShell>
-          <Toaster />
+          <TooltipProvider>
+            <AppShell>{children}</AppShell>
+            <DialogHost />
+            <Toaster />
+          </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

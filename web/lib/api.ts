@@ -1,6 +1,9 @@
 // Typed client for the Python backend (app/server.py). Same origin in production;
 // proxied by next.config.ts in development.
-import useSWR from "swr"
+import useSWR, { mutate } from "swr"
+import { toast } from "sonner"
+
+import type { FeedbackNote, Job, JobDetail, LibraryAnswer, Policy, Progress, Settings } from "@/lib/types"
 
 export class ApiError extends Error {
   constructor(
@@ -13,11 +16,12 @@ export class ApiError extends Error {
 
 type Body = Record<string, unknown> | unknown[] | string
 
+// Like the original UI, a failed request shows a toast and then throws.
 export async function api<T = unknown>(
   path: string,
-  opts: Omit<RequestInit, "body"> & { body?: Body } = {}
+  opts: Omit<RequestInit, "body"> & { body?: Body; quiet?: boolean } = {}
 ): Promise<T> {
-  const { body, headers, ...rest } = opts
+  const { body, headers, quiet, ...rest } = opts
   const r = await fetch(path, {
     ...rest,
     headers: { "content-type": "application/json", ...headers },
@@ -29,13 +33,20 @@ export async function api<T = unknown>(
     try {
       msg = JSON.parse(text).error ?? text
     } catch {}
-    throw new ApiError(r.status, msg.slice(0, 200))
+    const err = new ApiError(r.status, String(msg).slice(0, 200))
+    if (!quiet) toast.error("Error: " + err.message.slice(0, 120))
+    throw err
   }
   const ct = r.headers.get("content-type") ?? ""
   return (ct.includes("json") ? r.json() : r.text()) as Promise<T>
 }
 
-export const fetcher = <T>(path: string) => api<T>(path)
+export const fetcher = <T>(path: string) => api<T>(path, { quiet: true })
+
+// After a write, refetch everything on screen (the original UI reloaded all state too).
+export function refreshAll() {
+  return mutate((key) => typeof key === "string" && key.startsWith("/api/"))
+}
 
 // Links from job data (agents, emails, imports) only open as web or mail links, never javascript: or data:.
 export function safeUrl(u: unknown): string {
@@ -80,9 +91,37 @@ export interface Stats {
   streak: number
   funnel: [string, number][]
   upcoming: { ref: string; company: string; at: string }[]
-  [key: string]: unknown
+  followups: { ref: string; company: string; at: string }[]
+  stale: { ref: string; company: string; date_applied: string }[]
+  queued_to_apply?: number
+  paused_to_apply?: number
+  stretch_to_apply?: number
+  applied_all_time?: number
+  census?: [string, number][]
+  tracked_line?: string
 }
 
-export function useStats() {
-  return useSWR<Stats>("/api/stats", fetcher)
+export const useStats = () => useSWR<Stats>("/api/stats", fetcher)
+export const useJobs = () => useSWR<Job[]>("/api/jobs", fetcher)
+export const useJob = (ref: string | null) => useSWR<JobDetail>(ref ? "/api/jobs/" + encodeURIComponent(ref) : null, fetcher)
+export const useAnswers = () => useSWR<LibraryAnswer[]>("/api/answers", fetcher)
+export const useSettings = () => useSWR<Settings>("/api/settings", fetcher)
+export const usePolicy = () => useSWR<Policy>("/api/company-policy", fetcher)
+export const useFeedback = () => useSWR<FeedbackNote[]>("/api/feedback", fetcher)
+export const useProgress = () => useSWR<Progress>("/api/progress", fetcher)
+
+// Display settings with the original UI's fallbacks.
+export function display(s: Stats | undefined) {
+  const displayName = s?.display_name || "there"
+  return {
+    displayName,
+    firstName: s?.first_name || displayName,
+    legalName: s?.legal_name || displayName,
+    logo: s?.logo || "/logo.svg",
+    defaultResume: s?.default_resume || "resume.pdf",
+    resumeNote: s?.resume_note || "",
+    tzLabel: s?.timezone_label ? " " + s.timezone_label : "",
+    vaultName: s?.identity_vault || "Identity",
+    assistantName: s?.assistant_name || "your assistant",
+  }
 }
