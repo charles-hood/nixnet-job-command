@@ -6,6 +6,7 @@ import { browser } from "react-dom"
 import Link from "next/link"
 import { PlusIcon } from "lucide-react"
 
+import { openAddJob } from "@/components/add-job"
 import { PageHeader } from "@/components/app-shell"
 import { NlaButton } from "@/components/company-actions"
 import { JobBadges, Ref, StatusBadge } from "@/components/job-bits"
@@ -19,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { safeUrl, STATUSES, useJobs, usePolicy } from "@/lib/api"
 import { isPaused, isStretch, jobHref, jobMatches } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 const ALL = "__all"
 const SORTS = [
@@ -160,9 +162,43 @@ function JobsPage() {
   return (
     <>
       <PageHeader
-        title="Jobs"
-        description={`${all.length} opportunities. Open one for answers, the JD, screenshots and the timeline.`}
+        title="Pipeline"
+        command="pipeline"
+        description={`${all.length} roles tracked. Open one for answers, the JD, screenshots and the timeline.`}
+        actions={
+          <>
+            <Button onClick={() => openAddJob()}>
+              <PlusIcon data-icon="inline-start" />
+              Add a role
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/referrals">Referrals</Link>
+            </Button>
+          </>
+        }
       />
+      <nav aria-label="Filter by status" className="mb-4 flex flex-wrap gap-2">
+        {STATUSES.map((st) => {
+          const n = all.filter((j) => j.status === st).length
+          const on = status === st
+          return (
+            <button
+              key={st}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setStatus(on ? ALL : st)}
+              className={cn(
+                "flex min-w-24 flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors",
+                on ? "border-mint/50 bg-accent" : "bg-card hover:border-mint/30",
+                !n && !on && "opacity-50"
+              )}
+            >
+              <span className={cn("font-mono text-xl font-bold", on ? "text-mint" : "text-foreground")}>{n}</span>
+              <span className="text-xs text-muted-foreground">{st}</span>
+            </button>
+          )
+        })}
+      </nav>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Input
           type="search"
@@ -203,11 +239,8 @@ function JobsPage() {
           ]}
         />
         <Filter label="Sort" value={sort} onChange={setSort} options={SORTS} />
-        <Button asChild variant="outline">
-          <Link href="/data">
-            <PlusIcon data-icon="inline-start" />
-            Add / import
-          </Link>
+        <Button asChild variant="ghost" className="text-muted-foreground">
+          <Link href="/data">Import JSON</Link>
         </Button>
       </div>
       {hidden > 0 && (

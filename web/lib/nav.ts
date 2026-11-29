@@ -1,16 +1,30 @@
+// Six top-level places, each on a number key (1–6). Everything else lives under one of them:
+// Stretch under Queue, the job page and Referrals under Pipeline, the setup pages under Settings.
 export const NAV = [
-  { href: "/", label: "Dashboard" },
-  { href: "/progress", label: "Progress" },
-  { href: "/queue", label: "Apply queue" },
-  { href: "/stretch", label: "Stretch" },
-  { href: "/jobs", label: "Jobs" },
-  { href: "/answers", label: "Answers" },
-  { href: "/referrals", label: "Referrals" },
-  { href: "/identity", label: "1Password" },
-  { href: "/feedback", label: "Feedback" },
-  { href: "/limits", label: "Limits" },
-  { href: "/data", label: "Data & API" },
+  { href: "/", label: "today", key: "1", also: [] as string[] },
+  { href: "/queue", label: "queue", key: "2", also: ["/stretch"] },
+  { href: "/jobs", label: "pipeline", key: "3", also: ["/job", "/referrals"] },
+  { href: "/progress", label: "progress", key: "4", also: [] as string[] },
+  { href: "/answers", label: "answers", key: "5", also: [] as string[] },
+  { href: "/settings", label: "settings", key: "6", also: ["/identity", "/limits", "/feedback", "/data"] },
 ] as const
+
+// Pages under Settings, in the order the hub lists them.
+export const SETTINGS_PAGES = [
+  { href: "/identity", label: "1Password identity", blurb: "The identity that fills application forms, and the fields it holds." },
+  { href: "/limits", label: "Company limits", blurb: "Caps like “2 applications per 90 days”, and companies you’ve paused." },
+  { href: "/data", label: "Data, import & API", blurb: "Add roles by hand, import JSON, export CSV, and the API your agents use." },
+  { href: "/feedback", label: "Feedback", blurb: "Notes and ideas about the app, kept with your data." },
+] as const
+
+// Every page the app has, for old #/ links.
+const ROUTES = ["/", "/queue", "/stretch", "/jobs", "/job", "/referrals", "/progress", "/answers", "/settings", "/identity", "/limits", "/feedback", "/data"]
+
+// The top-level tab a path belongs to.
+export function navFor(pathname: string) {
+  const p = pathname.replace(/\/+$/, "") || "/"
+  return NAV.find((n) => n.href === p || (n.also as readonly string[]).includes(p)) ?? NAV[0]
+}
 
 // Old single-page links were #/queue, #/queue/J-001, #/job/J-001 and so on. Map them to the new paths.
 export function legacyHashToPath(hash: string): string | null {
@@ -20,5 +34,5 @@ export function legacyHashToPath(hash: string): string | null {
   if (arg && (route === "job" || route === "queue" || route === "stretch"))
     return "/" + route + "?ref=" + encodeURIComponent(decodeURIComponent(arg))
   if (route === "") return "/"
-  return NAV.some((n) => n.href === "/" + route) ? "/" + route : null
+  return ROUTES.includes("/" + route) ? "/" + route : null
 }

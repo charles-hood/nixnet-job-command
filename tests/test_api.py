@@ -175,6 +175,18 @@ class ApiTests(unittest.TestCase):
             self._send("PATCH", "/api/jobs/J-002", {"date_applied": before.get("date_applied") or ""})
 
 
+    def test_stats_report_first_run_setup(self):
+        # The Today page's setup checklist reads this: example profile, example jobs vs. real ones.
+        _, st = self.get("/api/stats")
+        setup = st["setup"]
+        self.assertTrue(setup["example_profile"])
+        self.assertGreater(setup["example_jobs"], 0)
+        before = setup["real_jobs"]
+        code, j = self._send("POST", "/api/jobs", {"company": "Setup Co", "role": "Engineer", "source": "LinkedIn"})
+        self.assertEqual(code, 201)
+        _, st = self.get("/api/stats")
+        self.assertEqual(st["setup"]["real_jobs"], before + 1)
+
     def test_seed_can_be_turned_off(self):
         import config
         os.environ["NJC_SEED"] = "none"

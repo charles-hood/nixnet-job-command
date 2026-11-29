@@ -166,6 +166,10 @@ export interface Policy {
 // GET /api/settings
 export interface Settings {
   daily_goal: number
+  // First-run checklist flags (any key POSTed to /api/settings comes back here).
+  setup_dismissed?: boolean
+  setup_goal?: boolean
+  setup_identity?: boolean
   identity?: {
     status?: string
     identities: { name: string; use: string }[]

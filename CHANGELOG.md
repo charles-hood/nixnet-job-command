@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-11-29
+
+A redesign of the UI. Same server, API and database; nothing to migrate.
+
+- Six tabs, each on a number key: today (1), queue (2), pipeline (3), progress (4), answers (5), settings (6). Stretch lives under queue, the job page and Referrals under pipeline, and 1Password identity, company limits, data and feedback under settings
+- Today replaces the dashboard: the next role with its answers, contacts and resume checked, a 14-day streak, what needs you, and a first-run setup checklist (profile, goal, identity, first real role, clearing the example roles, first apply session). The checklist ticks the goal and identity steps for anyone who has already applied to a real role, and can be hidden
+- ⌘K opens a command bar: jump to a page, find a role, set a goal, or paste a job link. Pasting a link anywhere outside a text box opens Add a role
+- The queue is three columns: the steps on the left, answers in the middle (`c` copies the next one), the brief and contacts on the right
+- A terminal-style look with bundled Inter, Space Grotesk and JetBrains Mono, so it still works offline
+- `/api/stats` reports a `setup` block (example profile, example and real roles, real applications) for the checklist
+- Fix: the root `.gitignore` rule `data/` also matched `web/app/data/` and `app/static/data/`, so the Data page's source was never committed and a fresh clone built without it. The rule is now `/data/`
+
 ## 0.4.0 — 2026-11-29
 
 A new UI. Same server, same API, same database: nothing to migrate, and `make run` still needs only Python.

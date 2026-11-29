@@ -17,7 +17,7 @@ export function GoalInput({ goal, id = "goal" }: { goal: number; id?: string }) 
         e.preventDefault()
         const n = +v
         if (!n || n < 1) return toast("Set a goal of at least 1")
-        await api("/api/settings", { method: "POST", body: { daily_goal: n } })
+        await api("/api/settings", { method: "POST", body: { daily_goal: n, setup_goal: true } })
         toast("Goal saved")
         await refreshAll()
       }}

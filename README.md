@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.0-7ff9bc?style=flat-square&labelColor=070707" alt="0.4.0">
+  <img src="https://img.shields.io/badge/version-0.5.0-7ff9bc?style=flat-square&labelColor=070707" alt="0.5.0">
   <img src="https://img.shields.io/badge/python-3.9%2B-0c9793?style=flat-square&labelColor=070707" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/deps-stdlib%20only-17a07e?style=flat-square&labelColor=070707" alt="stdlib only">
   <img src="https://img.shields.io/badge/license-MIT-52ca9a?style=flat-square&labelColor=070707" alt="MIT">
@@ -30,7 +30,7 @@ NixNet Job Command is a **scaffold**, not a bot that applies for you. You bring 
 
 It is a local Python and SQLite web app. No cloud account, no telemetry, no pip dependencies to run it. Default bind is `127.0.0.1:8742`.
 
-![Dashboard](docs/screenshots/dashboard.png)
+![Today](docs/screenshots/dashboard.png)
 
 ---
 
@@ -176,7 +176,9 @@ Company limits and skips live in the same system. If a company caps you at three
 
 ## What you get
 
-- **Apply queue** with search, keyboard, and a next-up flow
+- **Today page** with a next-up card, streak, and a first-run setup checklist
+- **Apply queue** with search, keyboard (`o` open, `c` copy next answer, `a` applied), and a next-up flow
+- **Keyboard and paste first**: `1`–`6` switch tabs, `⌘K` opens a command bar, and pasting a job link anywhere adds the role
 - **Stretch** for roles you still want that are not a top fit
 - **Custom answers** per JD, copy buttons, in-place edit
 - **Gmail receipts** matched back to the job (the app does not send mail)
@@ -255,7 +257,7 @@ The hexagon and wordmark in `brand/` are the official nixfred marks, copied unmo
 
 ## Status
 
-v0.4.0. Python 3.9+ and the standard library only to run it; the UI ships prebuilt. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
+v0.5.0. Python 3.9+ and the standard library only to run it; the UI ships prebuilt. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
 
 ## License
 

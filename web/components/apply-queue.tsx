@@ -9,25 +9,20 @@ import { toast } from "sonner"
 
 import { AnswerCard } from "@/components/answer-card"
 import { NlaButton, PolicyBanners, SkipCompanyButton, StretchMoveButton } from "@/components/company-actions"
-import { CopyButton, JobBadges, JobLink, Ref, StatusBadge } from "@/components/job-bits"
-import {
-  confirmDuplicates,
-  CustomAnswersCard,
-  DueCallout,
-  DuplicateBanner,
-  StretchReason,
-  WhoToContact,
-} from "@/components/job-sections"
+import { openAddJob } from "@/components/add-job"
+import { typingOrDialog } from "@/components/app-shell"
+import { copyText, CopyButton, JobBadges, JobLink, Ref, StatusBadge } from "@/components/job-bits"
+import { caItems, confirmDuplicates, CustomAnswersCard, DueCallout, DuplicateBanner, StretchReason, WhoToContact } from "@/components/job-sections"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
-import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, display, refreshAll, safeUrl, useJob, useJobs, usePolicy, useStats } from "@/lib/api"
-import { isPaused, jobHref, jobMatches, outsideMatches, stretchApplyQueue, toApplyQueue } from "@/lib/jobs"
+import { companyState, isPaused, jobHref, jobMatches, outsideMatches, stretchApplyQueue, toApplyQueue } from "@/lib/jobs"
 import type { Job, JobDetail } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 // Each queue keeps its search while you move around the app, like the original UI.
 const queries = { queue: "", stretch: "" }
@@ -73,11 +68,57 @@ function OutsideMatches({ jobs, q, inList, stretch }: { jobs: Job[]; q: string; 
   )
 }
 
+// Which checklist steps are ticked, per role, kept while you move around the app.
+const ticks: Record<string, number[]> = {}
+const copiedAnswers: Record<string, number[]> = {}
+
+function Step({
+  n,
+  done,
+  current,
+  onToggle,
+  children,
+}: {
+  n: number
+  done: boolean
+  current: boolean
+  onToggle: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <li
+      className={cn(
+        "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm",
+        current ? "border-mint/40 bg-accent/50" : "border-transparent"
+      )}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={done}
+        aria-label={`Step ${n} ${done ? "done" : "not done"}`}
+        className={cn("w-5 shrink-0 pt-px text-left font-mono", done ? "text-mint" : current ? "glow text-mint" : "text-muted-foreground")}
+      >
+        {done ? "✓" : current ? "▸" : n}
+      </button>
+      <div className={cn("min-w-0 flex-1", done && "text-muted-foreground line-through decoration-input")}>{children}</div>
+    </li>
+  )
+}
+
+function BriefRow({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{k}</dt>
+      <dd className="min-w-0 truncate text-right">{children}</dd>
+    </>
+  )
+}
+
 function QueueJob({
   job,
   position,
   total,
-  filteredFrom,
   stretch,
   go,
   markApplied,
@@ -85,7 +126,6 @@ function QueueJob({
   job: JobDetail
   position: number
   total: number
-  filteredFrom: number | null
   stretch: boolean
   go: (d: number) => void
   markApplied: () => void
@@ -93,16 +133,60 @@ function QueueJob({
   const { data: stats } = useStats()
   const { data: policy } = usePolicy()
   const d = display(stats)
-  const answers = job.answers ?? []
+  // Form answers when the role has them, otherwise the custom answers drafted for it.
+  const formAnswers = React.useMemo(() => job.answers ?? [], [job.answers])
+  const customAnswers = React.useMemo(() => caItems(job.custom_answers), [job.custom_answers])
+  const usingCustom = !formAnswers.length && customAnswers.length > 0
+  const answers = usingCustom ? customAnswers : formAnswers
   const applyUrl = safeUrl(job.apply_url || job.posting_url)
+  const identity = job.onepassword_identity || d.legalName
+  const co = companyState(policy, job.company)
 
-  // Keys: o open · a applied · s or → next · ← previous. Ignored while typing or in a dialog.
+  const [done, setDone] = React.useState<number[]>(() => ticks[job.ref] ?? [])
+  const [copied, setCopied] = React.useState<number[]>(() => copiedAnswers[job.ref] ?? [])
+  const tick = React.useCallback(
+    (i: number, on?: boolean) =>
+      setDone((cur) => {
+        const has = cur.includes(i)
+        const want = on ?? !has
+        const next = want ? (has ? cur : [...cur, i]) : cur.filter((x) => x !== i)
+        ticks[job.ref] = next
+        return next
+      }),
+    [job.ref]
+  )
+  const markCopied = React.useCallback(
+    (i: number) =>
+      setCopied((cur) => {
+        if (cur.includes(i)) return cur
+        const next = [...cur, i]
+        copiedAnswers[job.ref] = next
+        if (next.length >= answers.length) tick(2, true)
+        return next
+      }),
+    [job.ref, answers.length, tick]
+  )
+
+  const openForm = React.useCallback(() => {
+    if (applyUrl === "#") return
+    window.open(applyUrl, "_blank", "noopener")
+    tick(0, true)
+  }, [applyUrl, tick])
+
+  const copyNext = React.useCallback(async () => {
+    const i = answers.findIndex((_, k) => !copied.includes(k))
+    if (i < 0) return toast("Every answer is copied")
+    const ok = await copyText(answers[i].a.trim())
+    toast(ok ? `Copied answer ${i + 1}: ${answers[i].q.slice(0, 50)}` : "Select and copy by hand")
+    if (ok) markCopied(i)
+  }, [answers, copied, markCopied])
+
+  // Keys: o open · c copy next answer · a applied · s or → next · ← previous.
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
-      if (/INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable || document.querySelector("[role=dialog],[role=alertdialog]")) return
-      if (e.key === "o" && applyUrl !== "#") window.open(applyUrl, "_blank", "noopener")
+      if (typingOrDialog(e)) return
+      if (e.key === "o") openForm()
+      else if (e.key === "c") copyNext()
       else if (e.key === "a") markApplied()
       else if (e.key === "s" || e.key === "ArrowRight") go(1)
       else if (e.key === "ArrowLeft") go(-1)
@@ -111,122 +195,162 @@ function QueueJob({
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [applyUrl, go, markApplied])
+  }, [openForm, copyNext, go, markApplied])
+
+  const steps: React.ReactNode[] = [
+    <>
+      Open the application{job.ats ? <span className="text-muted-foreground"> on {job.ats}</span> : null}
+    </>,
+    <span key="id" className="flex flex-wrap items-center gap-2">
+      Fill with 1Password: <b className="font-mono text-[13px]">{identity}</b>
+      <CopyButton text={identity} label="copy" size="xs" onCopied={() => tick(1, true)} />
+    </span>,
+    <>
+      Paste the answers{" "}
+      {!!answers.length && (
+        <span className="font-mono text-xs text-muted-foreground">
+          {copied.length}/{answers.length}
+        </span>
+      )}
+    </>,
+    <>
+      Upload <b>{job.resume_version || d.defaultResume}</b>
+      {job.cover_letter && (
+        <>
+          {" "}
+          and <b>{job.cover_letter}</b>
+        </>
+      )}
+    </>,
+    <>
+      Submit, then drop the confirmation on the{" "}
+      <Link href={jobHref(job.ref)} className="text-mint underline-offset-2 hover:underline">
+        job page
+      </Link>
+    </>,
+  ]
+  const current = steps.findIndex((_, i) => !done.includes(i))
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span>
-          {stretch ? "Stretch queue" : "Apply queue"} · {position} of {total}
-          {filteredFrom !== null ? ` matches (${filteredFrom} total)` : ""}
-        </span>
-        <span className="ml-auto hidden items-center gap-1 sm:flex">
-          Keys: <Kbd>o</Kbd> open · <Kbd>a</Kbd> applied · <Kbd>s</Kbd> skip · <Kbd>←</Kbd>
-          <Kbd>→</Kbd>
-        </span>
-      </div>
-      <Progress
-        value={Math.min(100, ((stats?.applied_today ?? 0) / Math.max(1, stats?.goal ?? 1)) * 100)}
-        aria-label="Applied today vs. goal"
-      />
-
-      <Card>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-5">
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Ref>{job.ref}</Ref>
-                <JobBadges job={job} paused={isPaused(policy, job.company)} />
-              </div>
-              <h1 id="pageTop" tabIndex={-1} className="text-3xl font-extrabold tracking-tight">
-                {job.company}
-              </h1>
-              <div className="text-lg">{job.role}</div>
-              <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-                <span>{job.comp || "Pay not posted"}</span>
-                <span>{job.location}</span>
-                <span>Fit {job.fit_score ?? "?"}</span>
-                <span>{job.source}</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="lg">
-                <a href={applyUrl} target="_blank" rel="noopener noreferrer">
-                  Open application ↗
-                </a>
-              </Button>
-              <SkipCompanyButton company={job.company} size="lg" />
-              <StretchMoveButton job={job} size="lg" />
-            </div>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_340px]">
+      {/* left: the role and the steps */}
+      <section className="flex flex-col gap-4 lg:sticky lg:top-20">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Ref>{job.ref}</Ref>
+            <JobBadges job={job} paused={isPaused(policy, job.company)} />
           </div>
-          <DueCallout job={job} />
-          <StretchReason job={job} />
-          {job.fit_notes && <p>{job.fit_notes}</p>}
-          <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-            <li>
-              Open the application.{" "}
-              {job.ats && (
-                <>
-                  It&apos;s on <b>{job.ats}</b>.
-                </>
-              )}
-            </li>
-            <li>
-              <span className="inline-flex flex-wrap items-center gap-2">
-                1Password: fill with Identity <b>{job.onepassword_identity || d.legalName}</b>
-                <CopyButton text={job.onepassword_identity || d.legalName} label="Copy" />
-              </span>
-            </li>
-            <li>
-              Upload <b>{job.resume_version || d.defaultResume}</b>
-              {job.cover_letter && (
-                <>
-                  {" "}
-                  and <b>{job.cover_letter}</b>
-                </>
-              )}
-              .
-            </li>
-            <li>Copy each answer below into the form.</li>
-            <li>
-              Submit, paste the confirmation screenshot on the job page, then press <b>Mark applied</b>.
-            </li>
-          </ol>
-        </CardContent>
-      </Card>
+          <h1 id="pageTop" tabIndex={-1} className="mt-1.5 text-3xl leading-tight font-bold">
+            {job.company}
+          </h1>
+          <p className="mt-0.5 text-foreground/85">{job.role}</p>
+        </div>
+        <DueCallout job={job} />
+        <StretchReason job={job} />
+        <ol className="flex flex-col gap-1" aria-label="Apply steps">
+          {steps.map((body, i) => (
+            <Step key={i} n={i + 1} done={done.includes(i)} current={i === current} onToggle={() => tick(i)}>
+              {body}
+            </Step>
+          ))}
+        </ol>
+        <div className="flex flex-col gap-2">
+          <Button size="lg" onClick={markApplied} aria-keyshortcuts="a">
+            Mark applied, next role
+            <Kbd className="border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground">a</Kbd>
+          </Button>
+          <Button size="lg" variant="outline" onClick={openForm} disabled={applyUrl === "#"} aria-keyshortcuts="o">
+            Open application ↗<Kbd>o</Kbd>
+          </Button>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <Button size="sm" variant="ghost" onClick={() => go(-1)}>
+              ← Prev
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => go(1)}>
+              Skip for now →
+            </Button>
+          </div>
+        </div>
+      </section>
 
-      <DuplicateBanner job={job} />
-      <WhoToContact job={job} />
-      <CustomAnswersCard job={job} />
-      {!!answers.length && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Answers</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2.5">
-            {answers.map((a, i) => (
-              <AnswerCard key={i} question={a.q} answer={a.a} needsReview={!!a.needs_review} />
+      {/* centre: answers */}
+      <section className="flex min-w-0 flex-col gap-4">
+        <DuplicateBanner job={job} />
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-5 py-3">
+          <h2 className="label-mono">answers for {job.company}</h2>
+          {!!answers.length && (
+            <span className="font-mono text-xs text-muted-foreground">
+              {copied.length}/{answers.length} copied{usingCustom ? " · custom set" : ""}
+            </span>
+          )}
+          {!!answers.length && (
+            <Button size="xs" variant="outline" className="ml-auto font-mono" onClick={copyNext} aria-keyshortcuts="c">
+              copy next <Kbd>c</Kbd>
+            </Button>
+          )}
+        </div>
+        {!!formAnswers.length && (
+          <div className="flex flex-col gap-2.5">
+            {formAnswers.map((a, i) => (
+              <AnswerCard
+                key={i}
+                question={
+                  <>
+                    <span className="mr-1.5 font-mono text-xs text-muted-foreground">{i + 1}</span>
+                    {a.q}
+                  </>
+                }
+                answer={a.a}
+                needsReview={!!a.needs_review}
+                copied={copied.includes(i)}
+                copyProps={{ onCopied: () => markCopied(i) }}
+              />
             ))}
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
+        {usingCustom ? (
+          <CustomAnswersCard job={job} copied={copied} onCopied={markCopied} />
+        ) : (
+          <CustomAnswersCard job={job} />
+        )}
+      </section>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={() => go(-1)}>
-          ← Previous
-        </Button>
-        <Button variant="outline" className="text-warning" onClick={() => go(1)}>
-          Skip for now
-        </Button>
-        <SkipCompanyButton company={job.company} variant="warning" />
-        <NlaButton job={job} />
-        <Button asChild variant="outline">
-          <Link href={jobHref(job.ref)}>Full job page</Link>
-        </Button>
-        <Button size="lg" className="ml-auto" onClick={markApplied}>
-          Mark applied ✓
-        </Button>
-      </div>
+      {/* right: brief, limits, contacts */}
+      <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 xl:col-start-auto">
+        <section className="rounded-xl border bg-card p-5">
+          <h2 className="label-mono mb-3">brief</h2>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-[13px]">
+            <BriefRow k="fit">
+              <b className="glow text-mint">{job.fit_score ?? "?"}</b>
+              {job.tier && <span className="text-muted-foreground"> · tier {job.tier}</span>}
+            </BriefRow>
+            <BriefRow k="pay">{job.comp || "not posted"}</BriefRow>
+            <BriefRow k="where">{job.location || job.remote || "?"}</BriefRow>
+            {job.ats && <BriefRow k="ats">{job.ats}</BriefRow>}
+            {job.source && <BriefRow k="source">{job.source}</BriefRow>}
+            {co?.max_apps != null && (
+              <BriefRow k="limit">
+                <span className={co.at_cap ? "text-warning" : undefined}>
+                  {co.max_apps} per {co.window_days}d
+                </span>
+              </BriefRow>
+            )}
+          </dl>
+          {job.fit_notes && <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">{job.fit_notes}</p>}
+        </section>
+        <WhoToContact job={job} />
+        <section className="flex flex-wrap gap-2">
+          <SkipCompanyButton company={job.company} size="sm" />
+          <StretchMoveButton job={job} size="sm" />
+          <NlaButton job={job} />
+          <Button asChild size="sm" variant="outline">
+            <Link href={jobHref(job.ref)}>Full job page</Link>
+          </Button>
+        </section>
+        <p className="font-mono text-xs text-muted-foreground">
+          {stretch ? "stretch" : "queue"} · role {position} of {total}
+        </p>
+      </aside>
     </div>
   )
 }
@@ -282,19 +406,63 @@ function Queue({ stretch }: { stretch: boolean }) {
     !stretch && pausedN ? ` · ${pausedN} paused` : ""
   }${!stretch && stretchN ? ` · ${stretchN} stretch` : ""}`
 
+  const queueN = jobs ? toApplyQueue(jobs, policy).length : 0
+  const stretchCount = jobs ? stretchApplyQueue(jobs).length : 0
+  const segs = Math.min(Q.length, 12)
   const searchBar = (
-    <div className="mb-3 flex flex-wrap items-center gap-3">
-      <Input
-        type="search"
-        aria-label={stretch ? "Search stretch roles" : "Search the apply queue"}
-        placeholder={stretch ? "Search stretch roles…" : "Search the apply queue…"}
-        className="h-10 min-w-64 flex-1 text-base"
-        autoComplete="off"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), setQ(""))}
-      />
-      {jobs && <span className="text-sm text-muted-foreground">{count}</span>}
+    <div className="mb-5 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <nav aria-label="Queues" className="flex rounded-lg border bg-card p-0.5 font-mono text-[13px]">
+          {(
+            [
+              ["/queue", "apply queue", queueN, !stretch],
+              ["/stretch", "stretch", stretchCount, stretch],
+            ] as const
+          ).map(([href, label, n, on]) => (
+            <Link
+              key={href}
+              href={href}
+              aria-current={on ? "page" : undefined}
+              className={cn(
+                "flex h-8 items-center gap-2 rounded-md px-3",
+                on ? "bg-primary font-semibold text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {label} <span className={on ? "opacity-70" : ""}>{n}</span>
+            </Link>
+          ))}
+        </nav>
+        {!!segs && (
+          <div className="flex items-center gap-1.5" aria-label={`Role ${idx + 1} of ${Q.length}`}>
+            {Array.from({ length: segs }, (_, i) => (
+              <span
+                key={i}
+                className={cn(
+                  "h-1.5 w-6 rounded-full",
+                  i === Math.min(idx, segs - 1) ? "bg-mint shadow-[0_0_8px_var(--mint)]" : i < idx ? "bg-chart-2" : "bg-input"
+                )}
+              />
+            ))}
+            <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+              {idx + 1}/{Q.length}
+              {Q.length > 1 ? ` · ~${(Q.length - idx) * 4} min` : ""}
+            </span>
+          </div>
+        )}
+        <div className="ml-auto flex min-w-60 flex-1 items-center gap-3 sm:max-w-sm">
+          <Input
+            type="search"
+            aria-label={stretch ? "Search stretch roles" : "Search the apply queue"}
+            placeholder={stretch ? "search stretch…" : "search the queue…"}
+            className="h-9 font-mono text-[13px]"
+            autoComplete="off"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), setQ(""))}
+          />
+        </div>
+      </div>
+      {jobs && (q || (!stretch && pausedN > 0)) && <p className="font-mono text-xs text-muted-foreground">{count}</p>}
     </div>
   )
 
@@ -307,7 +475,7 @@ function Queue({ stretch }: { stretch: boolean }) {
         ? "No stretch roles"
         : pausedN
           ? "Queue paused"
-          : "Queue cleared 🎉"
+          : "Queue cleared"
       : `No matches in the ${stretch ? "stretch" : "apply"} queue`
     const desc = !all.length
       ? stretch
@@ -327,6 +495,14 @@ function Queue({ stretch }: { stretch: boolean }) {
             </EmptyTitle>
             <EmptyDescription>{desc}</EmptyDescription>
           </EmptyHeader>
+          {!q && (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => openAddJob()}>Add a role</Button>
+              <Button asChild variant="outline">
+                <Link href={stretch ? "/queue" : "/"}>{stretch ? "Back to the apply queue" : "Back to today"}</Link>
+              </Button>
+            </div>
+          )}
         </Empty>
       </Card>
     )
@@ -338,7 +514,6 @@ function Queue({ stretch }: { stretch: boolean }) {
         job={job}
         position={idx + 1}
         total={Q.length}
-        filteredFrom={q ? all.length : null}
         stretch={stretch}
         go={go}
         markApplied={markApplied}

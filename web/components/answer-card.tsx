@@ -17,6 +17,8 @@ export function AnswerCard({
   note,
   onSave,
   copyProps,
+  copied,
+  className,
 }: {
   question: React.ReactNode
   answer: string
@@ -25,6 +27,8 @@ export function AnswerCard({
   note?: React.ReactNode
   onSave?: (text: string) => Promise<void> | void
   copyProps?: Partial<React.ComponentProps<typeof CopyButton>>
+  copied?: boolean
+  className?: string
 }) {
   const [text, setText] = React.useState(answer)
   // Take a fresh value from the server unless the user is mid-edit.
@@ -34,12 +38,19 @@ export function AnswerCard({
   }, [answer])
 
   return (
-    <div className={cn("flex flex-col gap-2 rounded-xl border p-3", needsReview ? "border-warning/40 bg-warning/5" : "bg-background/40")}>
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-xl border p-3.5",
+        needsReview ? "border-warning/40 bg-warning/5" : copied ? "border-mint/30 bg-accent/30" : "bg-background/40",
+        className
+      )}
+    >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5 font-semibold">
           {needsReview && <Badge variant="warning">NEEDS REVIEW</Badge>}
           <span>{question}</span>
           {badges}
+          {copied && <span className="font-mono text-[11px] font-normal text-mint">✓ copied</span>}
         </div>
         <CopyButton text={() => text} {...copyProps} />
       </div>

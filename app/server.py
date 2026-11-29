@@ -686,6 +686,15 @@ def stats(c):
     else:
         tracked_line += ". Status tiles sum to %d, not %d." % (census_sum, len(jobs))
     disp = CFG.display()
+    # First-run checklist on the Today page: is this still the example profile and example jobs?
+    example_jobs = [j for j in jobs if str(j.get("source") or "").strip().lower() in ("example", "example seed")]
+    real_jobs = [j for j in jobs if j not in example_jobs]
+    setup = {
+        "example_profile": os.path.basename(CFG.profile_path or "") == "profile.example.json",
+        "example_jobs": len(example_jobs),
+        "real_jobs": len(real_jobs),
+        "real_applied": sum(1 for j in real_jobs if j.get("date_applied")),
+    }
     return {"total": len(jobs), "by_status": by_status, "by_source": by_source, "per_day": per_day, "today": today,
             "app_name": disp["app_name"], "display_name": disp["display_name"], "legal_name": disp["legal_name"],
             "brand": disp["brand"], "identity_vault": disp["identity_vault"], "assistant_name": disp["assistant_name"],
@@ -696,7 +705,7 @@ def stats(c):
             "queued_to_apply": queued, "paused_to_apply": paused, "stretch_to_apply": stretch_n,
             "policy_banners": pol["banners"],
             "applied_all_time": applied_all_time,
-            "census": census, "census_sum": census_sum,
+            "census": census, "census_sum": census_sum, "setup": setup,
             "ref_min": inv["ref_min"], "ref_max": inv["ref_max"],
             "unused_count": inv["unused_count"], "unused_ranges": inv["unused_ranges"],
             "tracked_line": tracked_line}

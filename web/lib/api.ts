@@ -99,6 +99,9 @@ export interface Stats {
   applied_all_time?: number
   census?: [string, number][]
   tracked_line?: string
+  version?: string
+  // First-run checklist (Today page).
+  setup?: { example_profile: boolean; example_jobs: number; real_jobs: number; real_applied: number }
 }
 
 export const useStats = () => useSWR<Stats>("/api/stats", fetcher)

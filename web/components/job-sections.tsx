@@ -192,9 +192,10 @@ export function WhoToContact({ job }: { job: JobDetail }) {
 }
 
 /* ---------- Custom answers (per job, written for that JD and company) ---------- */
-const caItems = (ca: JobDetail["custom_answers"]): Answer[] => (!ca ? [] : Array.isArray(ca) ? ca : (ca.items ?? []))
+export const caItems = (ca: JobDetail["custom_answers"]): Answer[] => (!ca ? [] : Array.isArray(ca) ? ca : (ca.items ?? []))
 
-export function CustomAnswersCard({ job }: { job: JobDetail }) {
+// With `copied` / `onCopied` the apply queue tracks which answers have been pasted.
+export function CustomAnswersCard({ job, copied, onCopied }: { job: JobDetail; copied?: number[]; onCopied?: (i: number) => void }) {
   const items = caItems(job.custom_answers)
   const ca: CustomAnswers = job.custom_answers && !Array.isArray(job.custom_answers) ? job.custom_answers : {}
 
@@ -255,6 +256,8 @@ export function CustomAnswersCard({ job }: { job: JobDetail }) {
                 </>
               }
               onSave={(t) => save(i, t)}
+              copied={copied?.includes(i)}
+              copyProps={onCopied ? { onCopied: () => onCopied(i) } : undefined}
             />
           ))}
         </CardContent>

@@ -117,6 +117,7 @@ export function CopyButton({
   used,
   variant = "outline",
   size = "sm",
+  onCopied,
 }: {
   text: string | (() => string)
   label?: string
@@ -124,6 +125,7 @@ export function CopyButton({
   used?: number
   variant?: React.ComponentProps<typeof Button>["variant"]
   size?: React.ComponentProps<typeof Button>["size"]
+  onCopied?: () => void
 }) {
   const [state, setState] = React.useState<"idle" | "ok" | "fail">("idle")
   return (
@@ -137,6 +139,7 @@ export function CopyButton({
         setState(ok ? "ok" : "fail")
         setTimeout(() => setState("idle"), 1200)
         toast(ok ? "Copied to clipboard" : "Select and copy by hand")
+        if (ok) onCopied?.()
         // The answer library counts how often each answer is copied.
         if (ok && answerId)
           api("/api/answers/" + answerId, { method: "PATCH", body: { used: (used || 0) + 1 }, quiet: true }).catch(() => {})
