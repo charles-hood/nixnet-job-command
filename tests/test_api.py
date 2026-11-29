@@ -440,6 +440,72 @@ Manage your daily job alert > <https://www.dice.com/dashboard/alerts>
         status, _ = self._raw("GET", "/api/health", headers={"Host": "localhost:%d" % self.port})
         self.assertEqual(status, 200)
 
+    def test_dev_origins_only_accept_loopback(self):
+        import config
+        os.environ["NJC_DEV_ORIGINS"] = "http://localhost:3000/, https://evil.example, http://127.0.0.1:5173, http://localhost:3000/x"
+        try:
+            got = config.Config().dev_origins
+        finally:
+            del os.environ["NJC_DEV_ORIGINS"]
+        self.assertEqual(got, ["http://localhost:3000", "http://127.0.0.1:5173"])
+
+    def test_static_overlay_can_come_from_the_environment(self):
+        import config
+        os.environ["NJC_STATIC_OVERLAY"] = "/tmp/njc-web-out"
+        try:
+            self.assertEqual(config.Config().static_overlay, "/tmp/njc-web-out")
+        finally:
+            del os.environ["NJC_STATIC_OVERLAY"]
+
+    def test_dev_origin_may_write_only_when_configured(self):
+        cfg = self.server_mod.CFG
+        body = b'{"kind":"idea","text":"from dev server"}'
+        hdr = {"Content-Type": "application/json", "Origin": "http://localhost:3000"}
+        self.assertEqual(self._raw("POST", "/api/feedback", body, hdr)[0], 403)
+        saved = cfg.dev_origins
+        cfg.dev_origins = ["http://localhost:3000"]
+        try:
+            self.assertEqual(self._raw("POST", "/api/feedback", body, hdr)[0], 201)
+            self.assertEqual(self._raw("POST", "/api/feedback", body, dict(hdr, Origin="http://localhost:3001"))[0], 403)
+        finally:
+            cfg.dev_origins = saved
+
+    def _fetch(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_static_export_pages_resolve_by_path(self):
+        cfg = self.server_mod.CFG
+        with tempfile.TemporaryDirectory() as ov:
+            Path(ov, "queue.html").write_text("<p>queue page {{app_name}}</p>")
+            Path(ov, "jobs").mkdir()
+            Path(ov, "jobs", "index.html").write_text("<p>jobs page</p>")
+            Path(ov, "app.js").write_text("// overlay js")
+            Path(ov, "queue").mkdir(exist_ok=True)
+            Path(ov, "queue", "__next._tree.txt").write_text("rsc")
+            saved = cfg.static_overlay
+            cfg.static_overlay = ov
+            try:
+                self.assertEqual(self._fetch("/queue"), (200, b"<p>queue page NixNet Job Command</p>"))
+                self.assertEqual(self._fetch("/queue/?x=1")[1], b"<p>queue page NixNet Job Command</p>")
+                self.assertEqual(self._fetch("/jobs")[1], b"<p>jobs page</p>")
+                self.assertEqual(self._fetch("/app.js")[1], b"// overlay js")      # overlay shadows the app folder
+                with urllib.request.urlopen(self.base + "/queue/__next._tree.txt", timeout=5) as r:   # router payloads
+                    self.assertEqual((r.read(), r.headers["Content-Type"]), (b"rsc", "text/plain; charset=utf-8"))
+                status, body = self._fetch("/nope")                                # no 404.html: the SPA shell
+                self.assertEqual(status, 200)
+                self.assertIn(b"NixNet Job Command", body)
+                self.assertIn(b'id="app"', self._fetch("/../../config.toml")[1])  # no escape from the folder
+                Path(ov, "404.html").write_text("<p>not found</p>")
+                self.assertEqual(self._fetch("/nope"), (404, b"<p>not found</p>"))
+                self.assertEqual(self._fetch("/")[0], 200)                          # index still served
+            finally:
+                cfg.static_overlay = saved
+
     def test_unsafe_refs_and_answer_ids_are_rejected(self):
         bad = 'x"><img src=x onerror=alert(1)>'
         status, _ = self._raw("POST", "/api/jobs", json.dumps({"ref": bad, "company": "A", "role": "B"}).encode())

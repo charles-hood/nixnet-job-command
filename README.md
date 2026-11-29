@@ -220,7 +220,7 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `seed_path = "none"` to never seed |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
 | `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |

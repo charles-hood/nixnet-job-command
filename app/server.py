@@ -82,7 +82,8 @@ def request_problem(headers, mutating):
     if origin is not None:
         # Same origin only: the page's scheme://host:port must be this server as the browser addressed it.
         u = urlparse(origin)
-        if u.scheme not in ("http", "https") or not host or u.netloc.lower() != host.strip().lower():
+        same = u.scheme in ("http", "https") and host and u.netloc.lower() == host.strip().lower()
+        if not same and origin.strip().rstrip("/").lower() not in CFG.dev_origins:
             return "cross-origin write refused (Origin %s)" % origin
     elif (headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
         return "cross-site write refused"
@@ -862,23 +863,22 @@ class H(BaseHTTPRequestHandler):
         return json.loads(raw or b"{}")
 
     def static(self, path):
-        if path in ("", "/"):
-            path = "/index.html"
-        rel = path.lstrip("/")
-        fp = None
-        # An overlay folder (config static_overlay) may shadow any static file.
-        ov = CFG.static_overlay
-        if ov:
-            cand = os.path.normpath(os.path.join(ov, rel))
-            if cand.startswith(os.path.normpath(ov) + os.sep) and os.path.isfile(cand):
-                fp = cand
+        """Serve a static file. Pages from a static export are found as /x, /x.html or /x/index.html.
+
+        An unknown path gets 404.html with status 404 when the build has one, otherwise index.html (the
+        single-page app handles its own routes)."""
+        status = 200
+        fp = self._static_file(path)
         if fp is None:
-            fp = os.path.normpath(os.path.join(STATIC, rel))
-            if not fp.startswith(STATIC) or not os.path.isfile(fp):
-                fp = os.path.join(STATIC, "index.html")
+            fp = self._static_file("/404.html")
+            if fp is not None:
+                status = 404
+            else:
+                fp = self._static_file("/index.html") or os.path.join(STATIC, "index.html")
         ext = os.path.splitext(fp)[1]
         ct = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-              ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json"}.get(ext, "application/octet-stream")
+              ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json",
+              ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json"}.get(ext, "application/octet-stream")
         with open(fp, "rb") as _f:
             body = _f.read()
         if ext == ".html":
@@ -888,7 +888,24 @@ class H(BaseHTTPRequestHandler):
                          ("favicon", disp["favicon"]), ("version", VERSION)):
                 text = text.replace("{{%s}}" % k, str(v).replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;"))
             body = text.encode("utf-8")
-        self.send(200, body, ct)
+        self.send(status, body, ct)
+
+    @staticmethod
+    def _static_file(path):
+        """The file for a URL path, or None. The overlay folder (config static_overlay) shadows the app folder."""
+        rel = path.split("?", 1)[0].strip("/") or "index.html"
+        if os.path.splitext(rel)[1]:
+            names = [rel]                                   # /app.js, /logo.svg, /404.html
+        else:
+            names = [rel + ".html", os.path.join(rel, "index.html")]   # /queue -> queue.html or queue/index.html
+        roots = [r for r in (CFG.static_overlay, STATIC) if r]
+        for root in roots:
+            base = os.path.normpath(root)
+            for n in names:
+                cand = os.path.normpath(os.path.join(base, n))
+                if cand.startswith(base + os.sep) and os.path.isfile(cand):
+                    return cand
+        return None
 
     def do_HEAD(self):
         self.do_GET()
