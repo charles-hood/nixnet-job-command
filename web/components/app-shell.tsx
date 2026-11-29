@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+      <header data-app-header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
         <div className="flex items-center gap-4 px-5 pt-2.5 pb-2.5 md:pb-1">
           <Link href="/" className="flex items-center gap-2.5 whitespace-nowrap text-foreground">
             {/* The logo is a runtime setting served by the backend, so a plain img. */}

@@ -7,6 +7,7 @@ Groundwork for a new front end. Nothing changes for the current UI.
 - Static pages resolve by path: `/queue` serves `queue.html` or `queue/index.html`, from `static_overlay` first and then the app folder. An unknown path gets `404.html` with status 404 when one exists, otherwise `index.html` as before
 - Static files: `.txt` is served as `text/plain` (the new front end's router payloads), plus `.ico`, `.woff2` and `.map`
 - `NJC_STATIC_OVERLAY` sets `static_overlay` from the environment
+- New front end, phase 3: every page is ported (dashboard, progress, both queues, jobs, job page, answers, referrals, identity, feedback, limits, data). Company apply limits get their own page. The Progress chart is split into daily bars and a running-total chart instead of one chart with two y-axes
 - New front end, phase 1: a Next.js app in `web/` (TypeScript, Tailwind, shadcn/ui) with the shell, theme and every route as a placeholder. Not served by default; try it with `make web-preview`. See `web/README.md`
 - New `dev_origins` setting (or `NJC_DEV_ORIGINS`): extra browser origins allowed to write, for a front-end dev server that proxies `/api` to the app. Only `http(s)` loopback origins are accepted; anything else is ignored with a warning
 

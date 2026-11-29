@@ -120,7 +120,7 @@ function QueueJob({
           {stretch ? "Stretch queue" : "Apply queue"} · {position} of {total}
           {filteredFrom !== null ? ` matches (${filteredFrom} total)` : ""}
         </span>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto hidden items-center gap-1 sm:flex">
           Keys: <Kbd>o</Kbd> open · <Kbd>a</Kbd> applied · <Kbd>s</Kbd> skip · <Kbd>←</Kbd>
           <Kbd>→</Kbd>
         </span>

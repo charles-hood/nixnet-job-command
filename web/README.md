@@ -4,8 +4,9 @@ A Next.js app (TypeScript, Tailwind, shadcn/ui) that will replace the original U
 `app/static/`. It is exported as static HTML and served by the Python server, so running
 NixNet Job Command still needs only Python. Node is needed only to work on the UI.
 
-Status: phase 1 of the conversion. The shell, theme and routes exist; each page is a
-placeholder until it is ported. The original UI stays the one users get.
+Status: phase 3 of the conversion. Every page of the original UI is ported. It is not
+served by default yet: the original UI in `app/static/` stays the one users get until the
+switch-over (phase 4). Try the new one with `make web-preview`.
 
 ## Develop
 
@@ -33,4 +34,6 @@ make web-preview   # build, then serve web/out from the Python server over the o
   export can't pre-build `/job/[ref]` for refs that only exist in the database.
 - **Branding is runtime data.** App name, brand and logo come from `/api/stats`, not from the build.
 - **Keep the XSS rules.** Never use `dangerouslySetInnerHTML`; pass links from job data through `safeUrl()`.
-- Old `#/queue` and `#/job/J-001` links redirect to the new paths (`lib/nav.ts`).
+- Old `#/queue`, `#/queue/J-001` and `#/job/J-001` links redirect to the new paths (`lib/nav.ts`).
+- **Charts have one y-axis each.** The old Progress chart put the running total on a second
+  axis; it is now its own chart under the daily bars.

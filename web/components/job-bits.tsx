@@ -60,7 +60,7 @@ export function JobBadges({ job, paused }: { job: Job; paused?: boolean }) {
 }
 
 export function Ref({ children }: { children: React.ReactNode }) {
-  return <span className="font-mono text-sm text-muted-foreground">{children}</span>
+  return <span className="shrink-0 font-mono text-sm text-muted-foreground">{children}</span>
 }
 
 export function JobLink({ job, className }: { job: Pick<Job, "ref" | "company" | "role">; className?: string }) {

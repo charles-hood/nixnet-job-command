@@ -141,3 +141,23 @@
     @apply font-sans;
     }
 }
+/* Progress page "Prepare for screenshot": hide the app chrome so the card can be captured cleanly.
+   Also applied when printing. Toggled by a class on <body> (app/progress/page.tsx). */
+body.screenshot-mode [data-app-header],
+body.screenshot-mode [data-screenshot-hide] {
+  display: none;
+}
+[data-screenshot-exit] {
+  display: none;
+}
+body.screenshot-mode [data-screenshot-exit] {
+  display: inline-flex;
+}
+@media print {
+  [data-app-header],
+  [data-screenshot-hide],
+  [data-screenshot-exit],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

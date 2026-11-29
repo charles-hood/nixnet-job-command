@@ -55,7 +55,7 @@ function Filter({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="w-44">
+      <SelectTrigger aria-label={label} className="w-full sm:w-44">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -178,7 +178,7 @@ function JobsPage() {
           Showing {list.length} of {all.length} roles
         </span>
       </div>
-      <div className="mb-3.5 flex flex-wrap items-center gap-2">
+      <div className="mb-3.5 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
         <Filter label="Status" value={status} onChange={setStatus} options={[[ALL, "All statuses"], ...STATUSES.map((s) => [s, s] as const)]} />
         <Filter
           label="Fit"
