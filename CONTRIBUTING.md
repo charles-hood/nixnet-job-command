@@ -5,6 +5,7 @@ Thanks for showing up. This project is a local-first scaffold. Keep it that way.
 ## Ground rules
 
 - Python 3.9+, standard library only in the app. No pip dependency for `make run`.
+- The new front end in `web/` (Next.js) is the one place Node is used, and only by people changing the UI. It ships as a static export served by the Python server, so `make run` never needs Node. See `web/README.md`.
 - Do not add telemetry, accounts, or a hosted backend.
 - The server binds `127.0.0.1` by default and refuses `0.0.0.0` unless `NJC_ALLOW_PUBLIC_BIND=1`.
 - Never commit `data/`, `*.db`, `.env`, `config.toml`, `profile.json`, or anything that looks like a real job search.
