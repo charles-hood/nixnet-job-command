@@ -49,7 +49,8 @@ export function RunningTotal({ data, className }: { data: DayPoint[]; className?
     <ChartContainer config={totalConfig} className={cn("aspect-auto h-40 w-full", className)}>
       <LineChart data={data} margin={{ top: 10, right: 8, left: -18, bottom: 0 }} accessibilityLayer>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={12} />
+        {/* Band scale: each point sits in the middle of its day, under that day's bar in DailyBars. */}
+        <XAxis dataKey="label" scale="band" tickLine={false} axisLine={false} tickMargin={8} minTickGap={12} />
         <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
         <ChartTooltip content={<ChartTooltipContent labelFormatter={dateLabel} />} />
         <Line

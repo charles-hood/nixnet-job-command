@@ -484,7 +484,7 @@ Manage your daily job alert > <https://www.dice.com/dashboard/alerts>
             Path(ov, "queue.html").write_text("<p>queue page {{app_name}}</p>")
             Path(ov, "jobs").mkdir()
             Path(ov, "jobs", "index.html").write_text("<p>jobs page</p>")
-            Path(ov, "app.js").write_text("// overlay js")
+            Path(ov, "app.js").write_text("// overlay js")   # any file the build does not have
             Path(ov, "queue").mkdir(exist_ok=True)
             Path(ov, "queue", "__next._tree.txt").write_text("rsc")
             saved = cfg.static_overlay
@@ -496,15 +496,54 @@ Manage your daily job alert > <https://www.dice.com/dashboard/alerts>
                 self.assertEqual(self._fetch("/app.js")[1], b"// overlay js")      # overlay shadows the app folder
                 with urllib.request.urlopen(self.base + "/queue/__next._tree.txt", timeout=5) as r:   # router payloads
                     self.assertEqual((r.read(), r.headers["Content-Type"]), (b"rsc", "text/plain; charset=utf-8"))
-                status, body = self._fetch("/nope")                                # no 404.html: the SPA shell
-                self.assertEqual(status, 200)
-                self.assertIn(b"NixNet Job Command", body)
-                self.assertIn(b'id="app"', self._fetch("/../../config.toml")[1])  # no escape from the folder
                 Path(ov, "404.html").write_text("<p>not found</p>")
-                self.assertEqual(self._fetch("/nope"), (404, b"<p>not found</p>"))
+                self.assertEqual(self._fetch("/nope"), (404, b"<p>not found</p>"))  # overlay 404 page wins
+                status, body = self._fetch("/../../config.toml")                    # no escape from the folder
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"port", body)
                 self.assertEqual(self._fetch("/")[0], 200)                          # index still served
             finally:
                 cfg.static_overlay = saved
+
+    def test_static_folder_without_404_page_falls_back_to_index(self):
+        # A single-page build (no 404.html) gets index.html for unknown paths, as the original UI did.
+        mod, cfg = self.server_mod, self.server_mod.CFG
+        with tempfile.TemporaryDirectory() as st:
+            Path(st, "index.html").write_text("<p>shell {{app_name}}</p>")
+            saved = (mod.STATIC, cfg.static_overlay)
+            mod.STATIC, cfg.static_overlay = os.path.realpath(st), ""
+            try:
+                self.assertEqual(self._fetch("/nope"), (200, b"<p>shell NixNet Job Command</p>"))
+            finally:
+                mod.STATIC, cfg.static_overlay = saved
+
+    def test_built_front_end_is_served(self):
+        # app/static is the committed Next.js export (make web-build).
+        for page in ("/", "/queue", "/stretch", "/jobs", "/job", "/answers", "/progress", "/limits", "/data"):
+            status, body = self._fetch(page)
+            self.assertEqual(status, 200, page)
+            self.assertIn(b"<title>NixNet Job Command</title>", body, page)
+        status, body = self._fetch("/no-such-page")
+        self.assertEqual(status, 404)
+        self.assertIn(b"Page not found", body)
+        for asset in ("/logo.svg", "/favicon.svg", "/manifest.webmanifest"):
+            self.assertEqual(self._fetch(asset)[0], 200, asset)
+
+    def test_ui_version_matches_server_version(self):
+        # The UI's build id is its package.json version; keep it in step with VERSION in app/config.py.
+        import config
+        pkg = json.loads((REPO / "web" / "package.json").read_text())
+        self.assertEqual(pkg["version"], config.VERSION)
+
+    def test_hashed_assets_are_cached_and_pages_are_not(self):
+        chunks = Path(self.server_mod.STATIC, "_next", "static", "chunks")
+        js = next(p for p in sorted(chunks.iterdir()) if p.suffix == ".js")
+        with urllib.request.urlopen(self.base + "/_next/static/chunks/" + js.name, timeout=5) as r:
+            self.assertIn("immutable", r.headers["Cache-Control"])
+            self.assertEqual(r.headers["Content-Type"], "application/javascript; charset=utf-8")
+        for path in ("/", "/api/health"):
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                self.assertEqual(r.headers["Cache-Control"], "no-store", path)
 
     def test_unsafe_refs_and_answer_ids_are_rejected(self):
         bad = 'x"><img src=x onerror=alert(1)>'

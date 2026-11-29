@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PORT ?= 8742
 
-.PHONY: setup run test check-python clean dev-api web-install web-dev web-build web-preview
+.PHONY: setup run test check-python clean dev-api web-install web-dev web-build web-check
 
 setup: check-python
 	@./setup.sh
@@ -21,7 +21,7 @@ test: check-python
 clean:
 	rm -rf data/*.db data/*.db-wal data/*.db-shm data/screenshots __pycache__ app/__pycache__ tests/__pycache__
 
-# ---- New Next.js front end (web/). Node is needed only to work on the UI. ----
+# ---- Front end (web/, Next.js). Node is needed only to change the UI; `make run` never needs it. ----
 WEB_PORT ?= 3000
 
 web-install:
@@ -35,10 +35,13 @@ dev-api: check-python
 web-dev:
 	cd web && NJC_BACKEND=http://127.0.0.1:$(PORT) npx next dev -p $(WEB_PORT)
 
-# Static export to web/out.
+# Build the static export and install it as app/static (committed). Run after any UI change.
 web-build:
 	cd web && npm run build
+	rm -rf app/static
+	cp -R web/out app/static
 
-# Serve the built UI from the Python server, over the original UI, without touching app/static.
-web-preview: check-python web-build
-	NJC_PORT=$(PORT) NJC_STATIC_OVERLAY=$(CURDIR)/web/out $(PYTHON) app/server.py
+# Fail when app/static does not match a fresh build of web/ (CI runs this).
+web-check: web-build
+	@git diff --quiet --exit-code -- app/static && test -z "$$(git ls-files --others --exclude-standard app/static)" \
+		|| (echo "app/static is out of date: run make web-build and commit it." && git status --short app/static && exit 1)

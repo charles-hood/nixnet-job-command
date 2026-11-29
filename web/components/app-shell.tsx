@@ -55,9 +55,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (to) router.replace(to)
   }, [router])
 
+  // Branding is a runtime setting (config `app_name`, `favicon`); the old index.html got these
+  // from server-side placeholders.
   React.useEffect(() => {
     if (data?.app_name) document.title = data.app_name
   }, [data?.app_name])
+  React.useEffect(() => {
+    if (!data?.favicon) return
+    document.querySelectorAll<HTMLLinkElement>("link[rel~='icon']").forEach((l) => (l.href = data.favicon))
+  }, [data?.favicon])
 
   return (
     <>

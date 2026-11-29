@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.8-7ff9bc?style=flat-square&labelColor=070707" alt="0.3.8">
+  <img src="https://img.shields.io/badge/version-0.4.0-7ff9bc?style=flat-square&labelColor=070707" alt="0.4.0">
   <img src="https://img.shields.io/badge/python-3.9%2B-0c9793?style=flat-square&labelColor=070707" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/deps-stdlib%20only-17a07e?style=flat-square&labelColor=070707" alt="stdlib only">
   <img src="https://img.shields.io/badge/license-MIT-52ca9a?style=flat-square&labelColor=070707" alt="MIT">
@@ -209,6 +209,8 @@ The first boot loads a fictional seed (Acme Cloud, Globex AI, and friends) so th
 make test           # boots a temp database, hits /api/health, /api/jobs, /api/progress
 ```
 
+**Working on the UI.** The web UI is a Next.js app in `web/` (TypeScript, Tailwind, shadcn/ui). It is built as static files into `app/static/`, which is committed, so `make run` needs only Python. Node is for people changing the UI: `make web-install` once, then `make dev-api` and `make web-dev` side by side for hot reload, and `make web-build` before you commit. See [web/README.md](web/README.md).
+
 Optional install units, with `__INSTALL_DIR__` placeholders:
 
 - `contrib/nixnet-job-command.service` for a systemd user service
@@ -225,7 +227,9 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |
 
-Environment variables (`NJC_PORT`, `NJC_BIND`, `NJC_DATA`, `NJC_PROFILE`, and the older `JCC_*` aliases) override the file. The server refuses to bind `0.0.0.0` unless you set `NJC_ALLOW_PUBLIC_BIND=1`.
+**Branding.** `logo` and `favicon` take any URL path, and `static_overlay` names a folder whose files are served in place of the built-in ones, which is the easy way to ship your own `logo.svg` or `favicon.svg`. Since 0.4.0 the UI is a compiled build, so overlaying its scripts or styles no longer works; change `web/` and rebuild instead.
+
+Environment variables (`NJC_PORT`, `NJC_BIND`, `NJC_DATA`, `NJC_PROFILE`, `NJC_STATIC_OVERLAY`, and the older `JCC_*` aliases) override the file. The server refuses to bind `0.0.0.0` unless you set `NJC_ALLOW_PUBLIC_BIND=1`.
 
 **Keeping the database off a network share.** SQLite and NFS do not mix. If the code lives on a share, point `data_dir` at a local folder. `db_file` lets you keep an existing database name, and a database that still has the older `fred_decides` answers column keeps working (the app reads both names), so you can switch code without migrating data and roll back by pointing launchd or systemd at the old folder.
 
@@ -251,7 +255,7 @@ The hexagon and wordmark in `brand/` are the official nixfred marks, copied unmo
 
 ## Status
 
-v0.3.8. Python 3.9+ and the standard library only. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
+v0.4.0. Python 3.9+ and the standard library only to run it; the UI ships prebuilt. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
 
 ## License
 

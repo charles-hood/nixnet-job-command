@@ -1,12 +1,8 @@
-# web: the new front end (in progress)
+# web: the UI
 
-A Next.js app (TypeScript, Tailwind, shadcn/ui) that will replace the original UI in
-`app/static/`. It is exported as static HTML and served by the Python server, so running
-NixNet Job Command still needs only Python. Node is needed only to work on the UI.
-
-Status: phase 3 of the conversion. Every page of the original UI is ported. It is not
-served by default yet: the original UI in `app/static/` stays the one users get until the
-switch-over (phase 4). Try the new one with `make web-preview`.
+A Next.js app (TypeScript, Tailwind, shadcn/ui), exported as static HTML into `app/static/`
+and served by the Python server, so running NixNet Job Command needs only Python. Node is
+needed only to work on the UI.
 
 ## Develop
 
@@ -19,12 +15,17 @@ make web-dev       # terminal 2: Next.js on http://localhost:3000, proxying /api
 `make dev-api` uses your normal config and database. To work on a throwaway copy, point
 `NJC_DATA` at an empty folder and `NJC_SEED` at `seed/example_seed.json`.
 
-## Build and preview
+## Build
 
 ```sh
-make web-build     # static export to web/out
-make web-preview   # build, then serve web/out from the Python server over the original UI
+make web-build     # static export, copied into app/static (commit it with your change)
+make web-check     # what CI runs: fails when app/static doesn't match a fresh build
+make run           # serve it from the Python server, as users get it
 ```
+
+Builds are reproducible (the build id is the version in `package.json`), so the same source
+gives the same `app/static`. When you release, bump `version` in `package.json` together with
+`VERSION` in `app/config.py`; a test checks they match.
 
 ## Notes
 

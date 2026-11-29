@@ -1,15 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-11-29
 
-Groundwork for a new front end. Nothing changes for the current UI.
+A new UI. Same server, same API, same database: nothing to migrate, and `make run` still needs only Python.
 
-- Static pages resolve by path: `/queue` serves `queue.html` or `queue/index.html`, from `static_overlay` first and then the app folder. An unknown path gets `404.html` with status 404 when one exists, otherwise `index.html` as before
-- Static files: `.txt` is served as `text/plain` (the new front end's router payloads), plus `.ico`, `.woff2` and `.map`
-- `NJC_STATIC_OVERLAY` sets `static_overlay` from the environment
-- New front end, phase 3: every page is ported (dashboard, progress, both queues, jobs, job page, answers, referrals, identity, feedback, limits, data). Company apply limits get their own page. The Progress chart is split into daily bars and a running-total chart instead of one chart with two y-axes
-- New front end, phase 1: a Next.js app in `web/` (TypeScript, Tailwind, shadcn/ui) with the shell, theme and every route as a placeholder. Not served by default; try it with `make web-preview`. See `web/README.md`
-- New `dev_origins` setting (or `NJC_DEV_ORIGINS`): extra browser origins allowed to write, for a front-end dev server that proxies `/api` to the app. Only `http(s)` loopback origins are accepted; anything else is ignored with a warning
+- The UI is rebuilt in Next.js (TypeScript, Tailwind, shadcn/ui) from source in `web/`, and ships prebuilt in `app/static/`. Every page and action carries over. Node is needed only to change the UI; see `web/README.md`
+- Pages have real addresses: `/queue`, `/jobs`, `/job?ref=J-001` and so on. Old `#/queue`, `#/queue/J-001` and `#/job/J-001` bookmarks redirect
+- Company apply limits move from Data & API to their own Limits page
+- The Progress card shows daily applications and the running total as two charts instead of one chart with two y-axes, which was easy to misread. Charts have hover tooltips
+- Browser `confirm()` and `prompt()` pop-ups are now in-app dialogs. The amber review label reads "Needs review"
+- `static_overlay` still replaces individual files such as `logo.svg` and `favicon.svg`, but no longer the UI's scripts or styles, which are now a compiled build. A custom `favicon` setting is applied at runtime
+- Server: pages resolve by path (`/queue` serves `queue.html`), unknown paths get the UI's 404 page with status 404, hashed UI assets are cached (`immutable`) while pages and the API stay `no-store`, and `.txt` is served as `text/plain`
+- New `dev_origins` setting (or `NJC_DEV_ORIGINS`) for a UI dev server that proxies `/api`: extra origins allowed to write, loopback `http(s)` only. `NJC_STATIC_OVERLAY` sets `static_overlay` from the environment
+- CI: server tests on Python 3.9 and 3.13, and a UI job that lints, typechecks and fails when the committed `app/static/` does not match a fresh build
 
 ## 0.3.8 — 2026-11-28
 
