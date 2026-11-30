@@ -54,6 +54,15 @@ export interface HistoryEntry {
   actor: string
 }
 
+// A dated note on a role: what happened, in your or an agent's words.
+export interface ActivityEntry {
+  id: number
+  date: string
+  text: string
+  actor: string
+  ts?: string
+}
+
 export interface FormQuestion {
   label: string
   type?: string
@@ -92,6 +101,8 @@ export interface Job {
   interview_location?: string | null
   interview_notes?: string | null
   follow_up?: string | null
+  next_action?: string | null
+  hold_reason?: string | null
   closed_at?: string | null
   closed_reason?: string | null
   stretch?: Flag
@@ -117,6 +128,7 @@ export interface JobDetail extends Job {
   custom_answers?: CustomAnswers | Answer[] | null
   screenshots?: Screenshot[]
   history?: HistoryEntry[]
+  activity?: ActivityEntry[]
   saved_urls?: SavedUrl[]
   who_contacts?: Contact[]
   contacts_live?: boolean

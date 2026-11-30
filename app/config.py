@@ -327,6 +327,11 @@ class Config:
             or self.profile.get("daily_goal")
             or 5
         )
+        # Applied roles with nothing heard for this many days move to "No response". 0 (the default) turns it off.
+        try:
+            self.no_response_days = max(0, int(os.environ.get("NJC_NO_RESPONSE_DAYS") or g("no_response_days") or 0))
+        except (TypeError, ValueError):
+            self.no_response_days = 0
         fit = g("fit") or self.profile.get("fit") or {}
         if not isinstance(fit, dict):
             fit = {}

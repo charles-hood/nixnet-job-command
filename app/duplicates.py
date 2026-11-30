@@ -8,7 +8,7 @@ sync with the front-end logic in app.js.
 import re
 from urllib.parse import urlsplit
 
-LATER = ("Applied", "Next steps", "Interview scheduled", "Offer", "Rejected")
+LATER = ("Applied", "Recruiter screen", "Next steps", "Interview scheduled", "Offer", "No response", "Rejected")
 
 def norm_url(u):
     if not u:

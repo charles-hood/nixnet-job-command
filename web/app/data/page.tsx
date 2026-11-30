@@ -52,6 +52,20 @@ const API_ROWS: [React.ReactNode, React.ReactNode][] = [
     </>,
   ],
   [<C key="c">POST /api/jobs</C>, "Create a job (ref auto-assigned)"],
+  [
+    <C key="c">POST /api/jobs/J-001/activity</C>,
+    <>
+      Add a dated note to the role&apos;s activity log: <C>{'{"text":"Recruiter called","date":"2026-01-31"}'}</C> (date is
+      optional). <C>GET</C> lists it. Entries are never edited or deleted
+    </>,
+  ],
+  [
+    <C key="c">POST /api/no-response/sweep</C>,
+    <>
+      Move Applied roles with nothing heard for <C>no_response_days</C> (config) to No response now. It also runs by itself
+      once a day; 0 turns it off
+    </>,
+  ],
   [<C key="c">GET /api/jobs/J-001/ics</C>, "Interview calendar file"],
   [<C key="c">GET /api/stats</C>, "Counts, per-day, funnel, streak"],
   [<C key="c">GET /api/progress</C>, "Daily application counts since your progress start date, with running totals and streak"],

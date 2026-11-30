@@ -218,6 +218,95 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(config._parse_toml_fallback(example)["fit"]["locations"], ["Remote US", "Portland, OR"])
 
 
+    # ---- tracking: statuses, next action, activity log, no-response sweep ----
+    def _new_job(self, **kw):
+        body = {"company": "Tracking Test Co", "role": "Role %s" % len(kw) + str(kw.get("n", "")), "source": "test"}
+        body.update(kw)
+        body.pop("n", None)
+        return self._send("POST", "/api/jobs", body)[1]
+
+    def test_new_statuses_and_hold_reason(self):
+        stats = self.get("/api/stats")[1]
+        for st in ("On hold", "Recruiter screen", "No response"):
+            self.assertIn(st, stats["statuses"])
+        j = self._new_job(role="Hold role")
+        held = self._send("PATCH", "/api/jobs/" + j["ref"], {"status": "On hold", "hold_reason": "Needs a clearance I do not hold"})[1]
+        self.assertEqual((held["status"], held["hold_reason"]), ("On hold", "Needs a clearance I do not hold"))
+        on_hold = [x["ref"] for x in self.get("/api/jobs?status=On%20hold")[1]]
+        self.assertIn(j["ref"], on_hold)
+        stats = self.get("/api/stats")[1]
+        self.assertEqual(stats["census_sum"], stats["total"])                    # the tiles still add up
+        self.assertIn("On hold", [row[0] for row in stats["census"]])
+        screen = self._send("PATCH", "/api/jobs/" + j["ref"], {"status": "Recruiter screen"})[1]
+        self.assertEqual(screen["status"], "Recruiter screen")
+        stats = self.get("/api/stats")[1]
+        self.assertGreaterEqual(dict(stats["funnel"])["Next steps+"], 1)       # a recruiter screen counts as moving
+        self.assertEqual(stats["census_sum"], stats["total"])
+
+    def test_next_action_shows_with_follow_ups(self):
+        j = self._new_job(role="Next action role")
+        self._send("PATCH", "/api/jobs/" + j["ref"], {"next_action": "Send the portfolio link"})
+        k = self._new_job(role="Dated follow-up role")
+        self._send("PATCH", "/api/jobs/" + k["ref"], {"follow_up": "2031-01-05", "next_action": "Chase the recruiter"})
+        fu = self.get("/api/stats")[1]["followups"]
+        mine = [f for f in fu if f["ref"] in (j["ref"], k["ref"])]
+        self.assertEqual([(f["ref"], f["at"], f["next_action"]) for f in mine],
+                         [(k["ref"], "2031-01-05", "Chase the recruiter"), (j["ref"], "", "Send the portfolio link")])   # dated first
+
+    def test_activity_log(self):
+        j = self._new_job(role="Activity role")
+        ref = j["ref"]
+        self.assertEqual(j["activity"], [])
+        status, out = self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "Recruiter called, wants salary range", "date": "2031-02-01"})
+        self.assertEqual(status, 201)
+        self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "Sent the range"})
+        log = self.get("/api/jobs/%s/activity" % ref)[1]["activity"]
+        self.assertEqual({e["text"] for e in log}, {"Recruiter called, wants salary range", "Sent the range"})
+        self.assertEqual(next(e for e in log if e["text"].startswith("Recruiter"))["date"], "2031-02-01")
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "   "})
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/jobs/J-NOPE/activity", {"text": "x"})
+        self.assertEqual(e.exception.code, 404)
+        # A PATCH cannot rewrite the log, and the list view does not carry it.
+        after = self._send("PATCH", "/api/jobs/" + ref, {"activity": [], "notes": "n"})[1]
+        self.assertEqual(len(after["activity"]), 2)
+        self.assertNotIn("activity", next(x for x in self.get("/api/jobs")[1] if x["ref"] == ref))
+        # An export imported back keeps the log once, and does not store computed fields.
+        full = self.get("/api/jobs/" + ref)[1]
+        self._send("POST", "/api/import", {"jobs": [dict(full)]})
+        self._send("POST", "/api/import", {"jobs": [{"ref": "J-ACT-IMPORT", "company": "Imported Co", "role": "R", "history": [{"x": 1}],
+                                                     "activity": [{"date": "2031-03-01", "text": "Found the role"}]}]})
+        self.assertEqual(len(self.get("/api/jobs/" + ref)[1]["activity"]), 2)
+        got = self.get("/api/jobs/J-ACT-IMPORT")[1]
+        self.assertEqual([(e["date"], e["text"]) for e in got["activity"]], [("2031-03-01", "Found the role")])
+        self.assertNotEqual(got["history"], [{"x": 1}])
+
+    def test_no_response_sweep(self):
+        srv = self.server_mod
+        old = (srv.today_et() - __import__("datetime").timedelta(days=40)).isoformat()
+        recent = (srv.today_et() - __import__("datetime").timedelta(days=3)).isoformat()
+        quiet = self._new_job(role="Quiet role", status="Applied", date_applied=old)["ref"]
+        heard = self._new_job(role="Heard-from role", status="Applied", date_applied=old)["ref"]
+        self._send("POST", "/api/jobs/%s/activity" % heard, {"text": "Recruiter replied", "date": recent})
+        waiting = self._new_job(role="Waiting role", status="Applied", date_applied=old, follow_up="2099-01-01")["ref"]
+        self.assertEqual(self._send("POST", "/api/no-response/sweep", {})[1], {"days": 0, "moved": []})    # off by default
+        srv.CFG.no_response_days = 30
+        try:
+            moved = self._send("POST", "/api/no-response/sweep", {})[1]["moved"]
+        finally:
+            srv.CFG.no_response_days = 0
+        self.assertIn(quiet, moved)
+        self.assertNotIn(heard, moved)
+        self.assertNotIn(waiting, moved)
+        q = self.get("/api/jobs/" + quiet)[1]
+        self.assertEqual(q["status"], "No response")
+        self.assertEqual(q["date_applied"], old)                                   # still counts as an application
+        self.assertIn("Moved to No response", q["activity"][0]["text"])
+        self.assertEqual(q["history"][0]["actor"], "auto")
+        self.assertEqual(self.get("/api/jobs/" + heard)[1]["status"], "Applied")
+
     # ---- job-alert intake ----
     ALERT = """Your job alert for Solutions Engineer in United States
 Forward Deployed Engineer

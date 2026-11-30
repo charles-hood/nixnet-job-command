@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Three new statuses. **On hold**: a saved role with a blocker, recorded in `hold_reason`; it leaves the apply queue but is not closed. **Recruiter screen**: the first call after applying; it counts as moving in the funnel, the Today pipeline and Referrals. **No response**: applied and never heard back. All three work with `PATCH /api/jobs/<ref>` and `GET /api/jobs?status=`, and Recruiter screen and No response count as "applied or later" for the duplicate guard
+- `no_response_days` (config, or `NJC_NO_RESPONSE_DAYS`; default 0, which is off): an Applied role with nothing heard for that many days moves to No response, once a day and at startup, with actor `auto` in the timeline. An activity entry counts as hearing something, and a follow-up date still ahead keeps the role where it is. `POST /api/no-response/sweep` runs it now. `date_applied` is kept, so Progress and company limits do not change
+- Activity log: dated free-text notes on a role. `POST /api/jobs/<ref>/activity {"text", "date"}` adds one (date defaults to today), `GET` lists them, and `GET /api/jobs/<ref>` and the JSON export include them as `activity`. Entries are never edited or deleted, and a PATCH cannot change them. Import adds entries it does not already have
+- `next_action`: a text field beside `follow_up`. `/api/stats` `followups` now lists roles with a follow-up date or a next action (dated ones first) and carries `next_action`; the Today page shows it under "needs you"
+- UI: the new statuses on the job page and the Jobs filter, an On hold and a Next action banner, "Next action" and "On hold because" fields in Tracking, and an Activity card on the job page
+- The CSV export gains `next_action` and `hold_reason`. Import no longer stores computed fields (`history`, `screenshots`, pause state and the like) when an export is imported back
+
 ## 0.5.1 — 2026-11-30
 
 Thanks to @charles-hood (PRs #4 to #6: dashboard timezone, alert docs, answers without posting text) and @perminder-klair (PR #7, the 0.3.8 security fixes), merged today.

@@ -15,7 +15,7 @@ import { SetupChecklist } from "@/components/setup-checklist"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { display, safeUrl, useJob, useJobs, usePolicy, useStats, type Stats } from "@/lib/api"
+import { display, MOVING, safeUrl, STATUSES, useJob, useJobs, usePolicy, useStats, type Stats } from "@/lib/api"
 import { isHot, jobHref, toApplyQueue } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -230,7 +230,7 @@ function Streak({ s }: { s: Stats }) {
 function NeedsYou({ s }: { s: Stats }) {
   const items = [
     ...s.upcoming.map((u) => ({ key: "i" + u.ref + u.at, tag: "INT", tone: "text-info border-info/40", ref: u.ref, company: u.company, text: new Date(u.at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })),
-    ...s.followups.map((u) => ({ key: "f" + u.ref, tag: "F/U", tone: "text-warning border-warning/40", ref: u.ref, company: u.company, text: `follow up ${u.at}` })),
+    ...s.followups.map((u) => ({ key: "f" + u.ref, tag: "F/U", tone: "text-warning border-warning/40", ref: u.ref, company: u.company, text: [u.next_action || "follow up", u.at].filter(Boolean).join(" · ") })),
     ...s.stale.map((u) => ({ key: "s" + u.ref, tag: "STALE", tone: "text-muted-foreground border-input", ref: u.ref, company: u.company, text: `applied ${u.date_applied}, no reply` })),
   ]
   return (
@@ -256,7 +256,7 @@ function NeedsYou({ s }: { s: Stats }) {
 }
 
 function Pipeline({ s }: { s: Stats }) {
-  const moving = (s.by_status["Next steps"] || 0) + (s.by_status["Interview scheduled"] || 0) + (s.by_status["Offer"] || 0)
+  const moving = STATUSES.filter((st) => MOVING.includes(st)).reduce((n, st) => n + (s.by_status[st] || 0), 0)
   const steps: [number, string, boolean?][] = [
     [s.total, "tracked"],
     [s.applied_all_time ?? 0, "applied"],

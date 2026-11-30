@@ -28,6 +28,10 @@ daily_goal = 5
 # First day of the Progress graph. If omitted, first boot uses today.
 # progress_start = "2026-11-25"
 
+# Applied roles with nothing heard for this many days move to "No response" by themselves (an activity
+# entry or a follow-up date still ahead keeps a role where it is). 0 turns this off.
+no_response_days = 0
+
 # Queue order. "manual" keeps the stored queue_rank. "newest_best" re-ranks on every read by fit score plus
 # how new the role is (HOT roles stay first), so a fresh strong role rises and a stale one sinks by itself.
 queue_order = "manual"

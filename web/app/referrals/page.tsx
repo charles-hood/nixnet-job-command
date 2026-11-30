@@ -6,10 +6,8 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useJobs } from "@/lib/api"
+import { MOVING, useJobs } from "@/lib/api"
 import type { Job } from "@/lib/types"
-
-const MOVING = ["Next steps", "Interview scheduled", "Offer"]
 
 export default function Page() {
   const { data: jobs } = useJobs()

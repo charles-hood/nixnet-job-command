@@ -170,6 +170,8 @@ That share card is for a mentor, for friends and family, or for anyone who asked
 
 ![Progress share card](docs/screenshots/progress-share-card.png)
 
+**After you apply.** A role moves through Applied, Recruiter screen, Next steps, Interview scheduled and Offer. Each one carries a **next action** and a follow-up date, which show under "needs you" on the Today page, and an **activity log**: dated notes on what happened (a call, a reply, a take-home sent), added by you or by an agent with `POST /api/jobs/<ref>/activity` and never edited or deleted. A saved role with a blocker goes **On hold** with the reason, out of the apply queue but not closed. Set `no_response_days` in `config.toml` and an Applied role with nothing heard for that long moves to **No response** by itself; it still counts as an application, and you set it back if they reply.
+
 Company limits and skips live in the same system. If a company caps you at three applications per rolling 30 days, the app tracks the window, pauses the leftover roles, and tells you when the door opens again. Roles are not closed. They wait.
 
 ---
@@ -183,6 +185,7 @@ Company limits and skips live in the same system. If a company caps you at three
 - **Custom answers** per JD, copy buttons, in-place edit
 - **Gmail receipts** matched back to the job (the app does not send mail)
 - **Company limits and Skip company**, with a reopen date
+- **Next action, activity log, On hold and No response**, so nothing you applied to goes quiet unnoticed
 - **Progress graph**, goal, streak, best day, share card
 - **Who to contact**, stored locally
 - **Duplicate guard** on URL or company plus similar title
@@ -224,7 +227,7 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, `no_response_days`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
 | `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |
