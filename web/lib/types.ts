@@ -140,6 +140,27 @@ export interface JobDetail extends Job {
   feedback?: string | null
 }
 
+// GET /api/profile: what may be said in an application, and the answers already confirmed.
+export interface ProfileRule {
+  rule: string
+  never_say: string[]
+  added?: string
+  source: "profile.json" | "app" | string
+}
+export interface ProfileFact {
+  q: string
+  a: string
+  confirmed?: string
+  note?: string
+  source: "profile.json" | "app" | string
+}
+export interface ProfileInfo {
+  profile: Record<string, unknown>
+  rules: ProfileRule[]
+  facts: ProfileFact[]
+  example_profile: boolean
+}
+
 // GET /api/answers
 export interface LibraryAnswer {
   id: string

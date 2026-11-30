@@ -11,6 +11,7 @@ import duplicates as DUP
 import alerts as AL
 import queue_order as QO
 import company_policy as CP
+import profile_rules as PR
 from config import CFG, VERSION
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
@@ -554,6 +555,40 @@ def all_jobs(c, light=True):
     return out
 
 
+# ---- profile rules and confirmed facts (see profile_rules.py) ----
+
+def _setting(c, key, default=None):
+    row = c.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
+    if not row:
+        return default
+    try:
+        return json.loads(row["v"])
+    except Exception:
+        return default
+
+def _set_setting(c, key, value):
+    c.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, json.dumps(value)))
+
+def profile_rules(c):
+    return PR.rules_from(CFG.profile, _setting(c, PR.RULES_KEY, []))
+
+def profile_facts(c):
+    return PR.facts_from(CFG.profile, _setting(c, PR.FACTS_KEY, []))
+
+def profile_out(c):
+    """What a person or an agent needs before writing anything for an application: the profile, the rules for
+    what may be said, and the short answers already confirmed."""
+    prof = {k: v for k, v in (CFG.profile or {}).items() if k not in ("rules", "facts")}
+    return {"profile": prof, "rules": profile_rules(c), "facts": profile_facts(c),
+            "example_profile": os.path.basename(CFG.profile_path or "") == "profile.example.json",
+            "read_me": "Use only what is here or what the candidate tells you. Follow every rule. When a form asks "
+                       "something that is not in facts, ask the candidate, then save the answer with POST /api/profile/facts."}
+
+def generate_answers(c, d):
+    """Custom answers for a job, with any that break a profile rule flagged for review."""
+    return PR.flag_answers(CA.generate(d), profile_rules(c))
+
+
 def ensure_custom_answers(c, ref, force=False, actor="app"):
     """Generate paste-ready custom answers if missing (or when force=True). Never deletes the job."""
     row = c.execute("SELECT data FROM jobs WHERE ref=?", (ref,)).fetchone()
@@ -564,7 +599,7 @@ def ensure_custom_answers(c, ref, force=False, actor="app"):
         return d
     if d.get("custom_answers") and not force:
         return d
-    items = CA.generate(d)
+    items = generate_answers(c, d)
     d["custom_answers"] = {"items": items, "generated_at": now(), "source": "auto"}
     d["custom_answers_at"] = now()
     d["updated_at"] = now()
@@ -640,7 +675,7 @@ def patch_job(c, ref, body, actor="web"):
     d = json.loads(row["data"])
     body = dict(body or {})
     if body.pop("regenerate_custom_answers", False):
-        items = CA.generate(d)
+        items = generate_answers(c, d)
         body["custom_answers"] = {"items": items, "generated_at": now(), "source": "auto"}
         body["custom_answers_at"] = now()
     if body.pop("undo_close", False):
@@ -1089,6 +1124,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ref": ref, "contacts": contacts_for(c, ref), "contacts_live": crustdata_live_available()})
         if p == "/api/stats":
             return self.send(200, stats(c))
+        if p == "/api/profile":
+            return self.send(200, profile_out(c))
         if p == "/api/progress":
             return self.send(200, progress(c))
         if p == "/api/company-policy":
@@ -1235,6 +1272,24 @@ class H(BaseHTTPRequestHandler):
             c.execute("INSERT INTO feedback(ts,kind,text,ref) VALUES(?,?,?,?)", (now(), b.get("kind", "idea"), b.get("text", ""), b.get("ref")))
             c.commit()
             return self.send(201, {"ok": True})
+        if p == "/api/profile/check" and method == "POST":
+            # Does this text use a phrase the rules forbid? Agents call this on anything they wrote for a form.
+            hits = PR.check(b.get("text"), profile_rules(c))
+            return self.send(200, {"ok": not hits, "hits": hits})
+        if p == "/api/profile/facts" and method == "POST":
+            fact = dict(b)
+            fact.setdefault("confirmed", today_et().isoformat())
+            _set_setting(c, PR.FACTS_KEY, PR.upsert_fact(_setting(c, PR.FACTS_KEY, []), fact))
+            c.execute("INSERT INTO history(ref,ts,field,old,new,actor) VALUES(?,?,?,?,?,?)", ("", now(), "profile fact", "", str(fact.get("q") or fact.get("question") or "")[:2000], actor))
+            c.commit()
+            return self.send(201, {"facts": profile_facts(c)})
+        if p == "/api/profile/rules" and method == "POST":
+            rule = dict(b)
+            rule.setdefault("added", today_et().isoformat())
+            _set_setting(c, PR.RULES_KEY, PR.add_rule(_setting(c, PR.RULES_KEY, []), rule))
+            c.execute("INSERT INTO history(ref,ts,field,old,new,actor) VALUES(?,?,?,?,?,?)", ("", now(), "profile rule", "", str(rule.get("rule") or "")[:2000], actor))
+            c.commit()
+            return self.send(201, {"rules": profile_rules(c)})
         if p == "/api/settings" and method in ("POST", "PATCH"):
             for k, v in b.items():
                 c.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, json.dumps(v)))

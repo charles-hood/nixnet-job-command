@@ -307,6 +307,59 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(q["history"][0]["actor"], "auto")
         self.assertEqual(self.get("/api/jobs/" + heard)[1]["status"], "Applied")
 
+    # ---- profile rules and confirmed facts ----
+    def test_profile_rules_and_facts(self):
+        PR = __import__("profile_rules")
+        rules = PR.rules_from({"rules": ["Keep dates exact.", {"rule": "Use the title Lead Developer.", "never_say": ["CTO", "Chief Technology Officer", "cto"]}]},
+                              [{"never_say": "Initech, Globex"}, {}, 7])
+        self.assertEqual([(r["rule"], r["never_say"], r["source"]) for r in rules],
+                         [("Keep dates exact.", [], "profile.json"),
+                          ("Use the title Lead Developer.", ["CTO", "Chief Technology Officer"], "profile.json"),
+                          ("Never say: Initech, Globex", ["Initech", "Globex"], "app")])
+        hits = PR.check("I was chief  technology officer at Initech, then a director.", rules)
+        self.assertEqual([h["phrase"] for h in hits], ["Chief Technology Officer", "Initech"])
+        self.assertEqual(PR.check("I led the doctor-facing product.", rules), [])                # "cto" inside a word is not a hit
+        items = PR.flag_answers([{"q": "x", "a": "As CTO I shipped it."}, {"q": "y", "a": "As lead developer I shipped it."}], rules)
+        self.assertTrue(items[0]["needs_review"])
+        self.assertIn('"CTO"', items[0]["note"])
+        self.assertNotIn("needs_review", items[1])
+        facts = PR.facts_from({"facts": [{"q": "Notice period", "a": "One month", "confirmed": "2030-01-05"}, {"q": "No answer"}]},
+                              [{"q": "notice period", "a": "Two weeks", "confirmed": "2030-06-01"}, {"question": "Sponsorship", "answer": "Not needed"}])
+        self.assertEqual([(f["q"], f["a"], f["confirmed"], f["source"]) for f in facts],
+                         [("notice period", "Two weeks", "2030-06-01", "app"), ("Sponsorship", "Not needed", "", "app")])
+
+    def test_profile_api(self):
+        status, out = self.get("/api/profile")
+        self.assertEqual(status, 200)
+        self.assertTrue(out["example_profile"])
+        self.assertIn("display_name", out["profile"])
+        self.assertNotIn("rules", out["profile"])
+        self.assertTrue(any(r["source"] == "profile.json" for r in out["rules"]))               # the example ships a few
+        self.assertTrue(any(f["source"] == "profile.json" for f in out["facts"]))
+        status, got = self._send("POST", "/api/profile/rules", {"rule": "Do not name the old employer.", "never_say": ["Vandelay"]})
+        self.assertEqual(status, 201)
+        self._send("POST", "/api/profile/rules", {"rule": "do not name the old employer."})       # the same rule is not added twice
+        mine = [r for r in self.get("/api/profile")[1]["rules"] if r["source"] == "app"]
+        self.assertEqual([(r["rule"], r["never_say"]) for r in mine], [("Do not name the old employer.", ["Vandelay"])])
+        self.assertTrue(mine[0]["added"])
+        self.assertEqual(self._send("POST", "/api/profile/check", {"text": "I worked at Vandelay Industries."})[1]["hits"][0]["phrase"], "Vandelay")
+        self.assertTrue(self._send("POST", "/api/profile/check", {"text": "I worked at Acme."})[1]["ok"])
+        self._send("POST", "/api/profile/facts", {"q": "Salary expectation", "a": "100,000"})
+        self._send("POST", "/api/profile/facts", {"q": "salary expectation", "a": "110,000", "confirmed": "2031-04-02"})
+        facts = [f for f in self.get("/api/profile")[1]["facts"] if f["q"].lower() == "salary expectation"]
+        self.assertEqual([(f["a"], f["confirmed"]) for f in facts], [("110,000", "2031-04-02")])
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/profile/facts", {"q": "No answer given"})
+        self.assertEqual(e.exception.code, 400)
+        # A generated answer that uses a forbidden phrase is flagged for review, not silently pasted.
+        j = self._send("POST", "/api/jobs", {"company": "Vandelay", "role": "Senior Solutions Engineer", "source": "test"})[1]
+        items = self._send("POST", "/api/jobs/%s/custom-answers" % j["ref"], {"force": True})[1]["custom_answers"]["items"]
+        flagged = [i for i in items if "Vandelay" in i["a"]]
+        self.assertTrue(flagged)
+        self.assertTrue(all(i.get("needs_review") and "profile rules" in i["note"] for i in flagged))
+        self._send("POST", "/api/settings", {"profile_rules": []})
+        self.assertEqual([r for r in self.get("/api/profile")[1]["rules"] if r["source"] == "app"], [])
+
     # ---- job-alert intake ----
     ALERT = """Your job alert for Solutions Engineer in United States
 Forward Deployed Engineer

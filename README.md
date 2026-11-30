@@ -130,6 +130,13 @@ Custom answers are the difference between a form you dread and a form you finish
 
 You review, you edit, you paste, you own it. Amber answers are flagged when a fact is thin and needs your call.
 
+**Rules for what may be said.** The profile carries two short lists that every agent reads first (`GET /api/profile`, and the Profile rules page under Settings):
+
+- **Rules**: standing instructions such as "use the title Lead Developer for the Acme role", each with optional **never say** phrases. A drafted answer that uses one is marked Needs review, and an agent can test its own text with `POST /api/profile/check`.
+- **Confirmed answers**: the short facts forms keep asking for (notice period, sponsorship, pay expectation), with the day you confirmed each. An agent uses these instead of guessing, asks you when one is missing, and saves your answer with `POST /api/profile/facts`.
+
+Keep them in `profile.json` under `rules` and `facts`, add them in the app, or both.
+
 ---
 
 ## 1Password Identities: faster forms, still human
@@ -228,7 +235,7 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 | File | What it is |
 |---|---|
 | `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, `no_response_days`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
-| `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet |
+| `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet, `rules` and `facts` for what may be said |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |
 

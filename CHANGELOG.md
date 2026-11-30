@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Profile rules: `profile.json` takes a `rules` list (standing instructions, each with optional `never_say` phrases) and a `facts` list (short confirmed answers with a `confirmed` date). More can be added in the app; those are kept in settings as `profile_rules` and `profile_facts`, and a fact saved in the app replaces a `profile.json` fact with the same question
+- `GET /api/profile` returns the profile, the rules and the facts in one read, for an agent to load before it writes anything. `POST /api/profile/check {"text"}` lists any forbidden phrase in a draft (whole words, any letter case). `POST /api/profile/facts {"q","a"}` saves a confirmed answer dated today, and `POST /api/profile/rules {"rule","never_say"}` adds a rule
+- Custom answers: a generated answer that uses a `never_say` phrase is marked Needs review with a note naming the phrase
+- UI: a Profile rules page under Settings to read, add and remove rules and confirmed answers. `profile.example.json` ships a few of each
+
 - Three new statuses. **On hold**: a saved role with a blocker, recorded in `hold_reason`; it leaves the apply queue but is not closed. **Recruiter screen**: the first call after applying; it counts as moving in the funnel, the Today pipeline and Referrals. **No response**: applied and never heard back. All three work with `PATCH /api/jobs/<ref>` and `GET /api/jobs?status=`, and Recruiter screen and No response count as "applied or later" for the duplicate guard
 - `no_response_days` (config, or `NJC_NO_RESPONSE_DAYS`; default 0, which is off): an Applied role with nothing heard for that many days moves to No response, once a day and at startup, with actor `auto` in the timeline. An activity entry counts as hearing something, and a follow-up date still ahead keeps the role where it is. `POST /api/no-response/sweep` runs it now. `date_applied` is kept, so Progress and company limits do not change
 - Activity log: dated free-text notes on a role. `POST /api/jobs/<ref>/activity {"text", "date"}` adds one (date defaults to today), `GET` lists them, and `GET /api/jobs/<ref>` and the JSON export include them as `activity`. Entries are never edited or deleted, and a PATCH cannot change them. Import adds entries it does not already have

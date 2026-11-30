@@ -70,6 +70,14 @@ const API_ROWS: [React.ReactNode, React.ReactNode][] = [
   [<C key="c">GET /api/stats</C>, "Counts, per-day, funnel, streak"],
   [<C key="c">GET /api/progress</C>, "Daily application counts since your progress start date, with running totals and streak"],
   [<><C>GET|POST /api/answers</C>, <C>PATCH /api/answers/:id</C></>, "Answer library"],
+  [
+    <C key="c">GET /api/profile</C>,
+    <>
+      The profile, the rules for what may be said, and the answers already confirmed. Read it before writing anything for a
+      form. <C>POST /api/profile/check</C> with <C>{'{"text":"…"}'}</C> lists any phrase the rules forbid;{" "}
+      <C>POST /api/profile/facts</C> (<C>{'{"q":"…","a":"…"}'}</C>) and <C>POST /api/profile/rules</C> save new ones
+    </>,
+  ],
   [<C key="c">POST /api/jobs/J-001/custom-answers</C>, <>Generate or regenerate custom answers for one job (<C>{'{"force":true}'}</C>)</>],
   [<C key="c">POST /api/custom-answers/generate</C>, "Generate custom answers for every non-closed job that is missing them"],
   [<C key="c">GET /api/duplicates</C>, <>Audit near-duplicate jobs (add <C>?later=1</C> for Applied-or-later only)</>],
