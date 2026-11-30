@@ -44,6 +44,27 @@ locations = ["Remote US", "Portland, OR"]
 kinds = ["SE", "SA", "FDE", "DevRel", "Customer Engineer"]
 notes = "Change these to match your search."
 
+# Job-alert triage. Roles read from alert emails are sorted by title: Stretch rules run first, in order,
+# then a title that matches [alerts.main] joins the apply queue and anything else goes to Stretch.
+# Leave this section out to keep the built-in rules (solutions, forward deployed and applied AI work).
+# Patterns are regular expressions, matched without regard to case. Single quotes take them as written.
+#
+# [alerts.main]
+# pattern = 'full[- ]stack|product engineer|react native'
+# no_match_reason = "The title does not name your target work. Read the posting before you apply."
+#
+# The built-in Stretch rules are junior, clearance, agency and leadership. Name one to change it or turn it off:
+# [alerts.stretch.leadership]
+# enabled = false
+#
+# [alerts.stretch.junior]
+# unless = 'associate director'       # an exception: these titles pass the rule
+#
+# Any other name adds a rule after the built-in ones:
+# [alerts.stretch.contract]
+# pattern = '\bcontract\b'
+# reason = "Contract role. Check the day rate and terms first."
+
 # Optional branding and defaults.
 # first_name = "Alex"
 # logo = "/logo.svg"

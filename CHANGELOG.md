@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Alerts: the title triage rules can come from config (#8). An optional `[alerts]` section in `config.toml` sets the target titles that join the apply queue (`[alerts.main]`, with its own `no_match_reason`), changes or turns off a built-in Stretch rule by name (`junior`, `clearance`, `agency`, `leadership`; `enabled = false`, or an `unless` exception), and adds new Stretch rules. With no section, triage is exactly what it was. A pattern that does not compile is reported at startup and ignored, so it cannot break an ingest. No API change
+- Alerts: pay lines in pounds and euros are read from LinkedIn and Built In alerts (`£70K/yr - £90K/yr`), not only dollars, and no longer end up as the location
+- Config: on Python 3.9 and 3.10 the built-in reader now applies backslash escapes in double-quoted strings, as `tomllib` does, so a pattern reads the same on every Python. Single-quoted strings are taken as written
+
 ## 0.5.1 — 2026-11-30
 
 Thanks to @charles-hood (PRs #4 to #6: dashboard timezone, alert docs, answers without posting text) and @perminder-klair (PR #7, the 0.3.8 security fixes), merged today.
