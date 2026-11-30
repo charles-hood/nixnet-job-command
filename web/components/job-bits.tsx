@@ -7,9 +7,10 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { api, safeUrl, type Status } from "@/lib/api"
-import { isHot, isStretch, jobHref } from "@/lib/jobs"
+import { api, refreshAll, safeUrl, type Status } from "@/lib/api"
+import { isHot, isStarred, isStretch, jobHref } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 const STATUS_VARIANT: Record<Status, React.ComponentProps<typeof Badge>["variant"]> = {
   "To apply": "warning",
@@ -56,6 +57,34 @@ export function JobBadges({ job, paused }: { job: Job; paused?: boolean }) {
       {paused && <Badge variant="muted">Paused</Badge>}
       <TierBadge tier={job.tier} />
     </>
+  )
+}
+
+// A starred role sorts above HOT and above the queue score, so it never gets lost. Writes the real boolean.
+export function StarButton({ job, className }: { job: Pick<Job, "ref" | "starred">; className?: string }) {
+  const on = isStarred(job as Job)
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? "Unstar " + job.ref : "Star " + job.ref}
+      title={on ? "Starred: sorts first. Click to unstar." : "Star this role so it sorts first."}
+      onClick={async (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        try {
+          await api("/api/jobs/" + encodeURIComponent(job.ref), { method: "PATCH", body: { starred: !on } })
+          await refreshAll()
+        } catch {}
+      }}
+      className={cn(
+        "shrink-0 text-lg leading-none transition-colors",
+        on ? "text-[#f5c542]" : "text-muted-foreground hover:text-[#f5c542]",
+        className
+      )}
+    >
+      {on ? "★" : "☆"}
+    </button>
   )
 }
 

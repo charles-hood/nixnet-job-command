@@ -75,14 +75,16 @@ def score(d, today):
     return fit_base(d) + freshness(d, today)
 
 
-def sort_key(d, today, is_hot):
+def sort_key(d, today, is_hot, is_starred=None):
     when = posted_date(d) or datetime.date.min
-    return (0 if is_hot(d) else 1, -score(d, today), -when.toordinal(), d.get("ref") or "")
+    star = 0 if (is_starred and is_starred(d)) else 1
+    return (star, 0 if is_hot(d) else 1, -score(d, today), -when.toordinal(), d.get("ref") or "")
 
 
-def order(jobs, today, is_hot):
-    """Sort in place, best first, then number queue_rank 1..n in that order."""
-    jobs.sort(key=lambda d: sort_key(d, today, is_hot))
+def order(jobs, today, is_hot, is_starred=None):
+    """Sort in place, best first, then number queue_rank 1..n in that order.
+    Starred roles come before everything, HOT included; scoring only orders within each group."""
+    jobs.sort(key=lambda d: sort_key(d, today, is_hot, is_starred))
     for i, d in enumerate(jobs, 1):
         d["queue_rank"] = i
     return jobs

@@ -9,7 +9,7 @@ import { PlusIcon } from "lucide-react"
 import { openAddJob } from "@/components/add-job"
 import { PageHeader } from "@/components/app-shell"
 import { NlaButton } from "@/components/company-actions"
-import { JobBadges, Ref, StatusBadge } from "@/components/job-bits"
+import { JobBadges, Ref, StarButton, StatusBadge } from "@/components/job-bits"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { safeUrl, STATUSES, useJobs, usePolicy } from "@/lib/api"
-import { isPaused, isStretch, jobHref, jobMatches } from "@/lib/jobs"
+import { isPaused, isStarred, isStretch, jobHref, jobMatches } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -76,8 +76,11 @@ function Filter({
 function JobRow({ job, paused }: { job: Job; paused: boolean }) {
   const toApply = job.status === "To apply"
   return (
-    <div className="grid grid-cols-[64px_1fr] items-center gap-x-3.5 gap-y-2 border-b px-4 py-3 last:border-b-0 hover:bg-accent/40 md:grid-cols-[64px_1fr_auto]">
-      <Ref>{job.ref}</Ref>
+    <div className="grid grid-cols-[88px_1fr] items-center gap-x-3.5 gap-y-2 border-b px-4 py-3 last:border-b-0 hover:bg-accent/40 md:grid-cols-[88px_1fr_auto]">
+      <div className="flex items-center gap-1.5">
+        <StarButton job={job} />
+        <Ref>{job.ref}</Ref>
+      </div>
       <div className="min-w-0">
         <Link href={jobHref(job.ref)} className="font-bold text-success hover:underline">
           {job.company} · {job.role}
@@ -143,6 +146,7 @@ function JobsPage() {
       (tier === ALL || j.tier === tier) &&
       (fit !== "stretch" || isStretch(j)) &&
       (fit !== "main" || !isStretch(j)) &&
+      (fit !== "starred" || isStarred(j)) &&
       jobMatches(j, q)
   )
   if (sort === "fit") list.sort((a, b) => (b.fit_score || 0) - (a.fit_score || 0))
@@ -224,6 +228,7 @@ function JobsPage() {
             [ALL, "All fits"],
             ["stretch", "Stretch only"],
             ["main", "Main queue only"],
+            ["starred", "Starred only"],
           ]}
         />
         <Filter label="Source" value={source} onChange={setSource} options={[[ALL, "All sources"], ...sources.map((s) => [s, s] as const)]} />

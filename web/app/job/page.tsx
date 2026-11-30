@@ -11,7 +11,7 @@ import { AnswerCard } from "@/components/answer-card"
 import { PageHeader } from "@/components/app-shell"
 import { NlaButton, PolicyBanners, SkipCompanyButton, StretchMoveButton } from "@/components/company-actions"
 import { confirmDialog } from "@/components/dialogs"
-import { CopyButton, ExternalLink, JobBadges, Ref, StatusBadge } from "@/components/job-bits"
+import { CopyButton, ExternalLink, JobBadges, Ref, StarButton, StatusBadge } from "@/components/job-bits"
 import {
   CustomAnswersCard,
   DueCallout,
@@ -295,8 +295,11 @@ function JobView({ job }: { job: JobDetail }) {
       </p>
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="flex min-w-72 flex-1 flex-col gap-2">
-          <h1 id="pageTop" tabIndex={-1} className="text-2xl font-bold">
-            {job.company} · {job.role}
+          <h1 id="pageTop" tabIndex={-1} className="flex items-center gap-2 text-2xl font-bold">
+            <StarButton job={job} className="text-2xl" />
+            <span>
+              {job.company} · {job.role}
+            </span>
           </h1>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={job.status} />

@@ -570,6 +570,79 @@ Manage your daily job alert > <https://www.dice.com/dashboard/alerts>
         self.assertEqual(status, 400)
         self.assertNotIn(bad, {j["ref"] for j in self.get("/api/jobs")[1]})
 
+    # ---- STAR: persisted flag, sort first, safe partial PATCH ----
+    def call(self, method, path, body=None, actor=None):
+        req = urllib.request.Request(self.base + path, method=method, data=json.dumps(body or {}).encode(),
+                                     headers={"Content-Type": "application/json", **({"X-Actor": actor} if actor else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def test_star_default_patch_and_filter(self):
+        _, j = self.get("/api/jobs/J-003")
+        self.assertIs(j["starred"], False)
+        self.assertTrue(all(x["starred"] is False for x in self.get("/api/jobs")[1]))
+        try:
+            st, out = self.call("PATCH", "/api/jobs/J-003", {"starred": True, "notes": "STAR test"})
+            self.assertEqual((st, out["starred"], out["notes"]), (200, True, "STAR test"))
+            self.assertIs(self.get("/api/jobs/J-003")[1]["starred"], True)
+            lst = self.get("/api/jobs")[1]
+            self.assertEqual(lst[0]["ref"], "J-003")                       # starred sorts first
+            only = self.get("/api/jobs?starred=1")[1]
+            self.assertEqual([x["ref"] for x in only], ["J-003"])
+            self.assertEqual(self.call("PATCH", "/api/jobs/J-003", {"starred": "false"})[1]["starred"], False)
+            self.assertEqual(self.get("/api/jobs?starred=1")[1], [])
+        finally:
+            self.call("PATCH", "/api/jobs/J-003", {"starred": False})
+
+    def test_star_beats_hot(self):
+        try:
+            self.call("PATCH", "/api/jobs/J-002", {"hot": True})
+            self.call("PATCH", "/api/jobs/J-005", {"starred": True})
+            refs = [x["ref"] for x in self.get("/api/jobs")[1]]
+            self.assertEqual(refs[:2], ["J-005", "J-002"])                # star, then HOT
+        finally:
+            self.call("PATCH", "/api/jobs/J-002", {"hot": False})
+            self.call("PATCH", "/api/jobs/J-005", {"starred": False})
+
+    def test_partial_patch_cannot_wipe_company_pause(self):
+        co = self.get("/api/jobs/J-001")[1]["company"]
+        self.call("POST", "/api/company-skips", {"company": co, "until": "2099-01-01"})
+        try:
+            before = self.get("/api/jobs/J-001")[1]
+            self.assertTrue(before["company_paused"])
+            self.assertEqual((before["pause_until"], before["pause_reason"]), ("2099-01-01", "skip"))
+            st, out = self.call("PATCH", "/api/jobs/J-001", {"notes": "partial", "starred": True})
+            for k in ("company_paused", "pause_until", "pause_reason"):    # the PATCH answer and a fresh GET both keep them
+                self.assertEqual(out[k], before[k], k)
+                self.assertEqual(self.get("/api/jobs/J-001")[1][k], before[k], k)
+            # A client cannot overwrite the computed fields either.
+            out = self.call("PATCH", "/api/jobs/J-001", {"company_paused": False, "pause_until": None, "pause_reason": "x"})[1]
+            self.assertEqual((out["company_paused"], out["pause_until"], out["pause_reason"]), (True, "2099-01-01", "skip"))
+            self.assertTrue(next(x for x in self.get("/api/jobs")[1] if x["ref"] == "J-001")["company_paused"])
+        finally:
+            self.call("POST", "/api/company-skips/resume", {"company": co})
+            self.call("PATCH", "/api/jobs/J-001", {"starred": False})
+
+    def test_starred_role_is_not_auto_moved_to_stretch(self):
+        was = bool(self.get("/api/jobs/J-004")[1].get("stretch"))
+        ref = "J-004"
+        if was:                      # pick a role that is in the main queue
+            ref = next(x["ref"] for x in self.get("/api/jobs")[1] if not x.get("stretch"))
+        try:
+            self.call("PATCH", "/api/jobs/%s" % ref, {"starred": True})
+            st, out = self.call("POST", "/api/jobs/%s/stretch" % ref, {"stretch": True, "stretch_reason": "auto"}, actor="job-hunter")
+            self.assertEqual(st, 400)
+            self.assertIn("starred", out["error"])
+            self.assertFalse(self.get("/api/jobs/%s" % ref)[1].get("stretch"))
+            st, out = self.call("POST", "/api/jobs/%s/stretch" % ref, {"stretch": True, "stretch_reason": "by hand"})  # the web app
+            self.assertEqual(st, 200)
+        finally:
+            self.call("POST", "/api/jobs/%s/stretch" % ref, {"stretch": False})
+            self.call("PATCH", "/api/jobs/%s" % ref, {"starred": False})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -59,5 +59,28 @@ class QueueOrderTests(unittest.TestCase):
         self.assertEqual(out[0]["ref"], "J-2")
 
 
+class StarOrderTests(unittest.TestCase):
+    def test_starred_beats_hot_and_score(self):
+        star_low = job("J-1", fit=50, posted="2024-01-01", starred=True)
+        hot_top = job("J-2", fit=95, posted="2026-11-26", hot=True)
+        best = job("J-3", fit=99, posted="2026-11-26")
+        star = lambda d: bool(d.get("starred"))
+        out = QO.order([best, hot_top, star_low], TODAY, hot, star)
+        self.assertEqual([d["ref"] for d in out], ["J-1", "J-2", "J-3"])
+        self.assertEqual([d["queue_rank"] for d in out], [1, 2, 3])
+
+    def test_stars_ordered_among_themselves_by_score(self):
+        a = job("J-1", fit=60, posted="2026-11-26", starred=True)
+        b = job("J-2", fit=90, posted="2026-11-26", starred=True)
+        out = QO.order([a, b], TODAY, hot, lambda d: bool(d.get("starred")))
+        self.assertEqual([d["ref"] for d in out], ["J-2", "J-1"])
+
+    def test_no_star_callback_keeps_old_behaviour(self):
+        a = job("J-1", fit=60, posted="2026-11-26", starred=True)
+        b = job("J-2", fit=90, posted="2026-11-26")
+        out = QO.order([a, b], TODAY, hot)
+        self.assertEqual(out[0]["ref"], "J-2")
+
+
 if __name__ == "__main__":
     unittest.main()

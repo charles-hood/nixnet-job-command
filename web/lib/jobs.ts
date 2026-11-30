@@ -4,6 +4,7 @@ import type { Flag, Job, Policy } from "@/lib/types"
 const truthy = (v: Flag) => v === true || v === 1 || v === "true" || v === "1"
 export const isStretch = (j: Job | undefined) => !!j && truthy(j.stretch)
 export const isHot = (j: Job | undefined) => !!j && truthy(j.hot)
+export const isStarred = (j: Job | undefined) => !!j && j.starred === true
 
 export const coKey = (n: unknown) => String(n ?? "").trim().toLowerCase()
 export const companyState = (policy: Policy | undefined, name: string) => policy?.companies?.[coKey(name)] ?? null

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1 — 2026-11-30
+
+Thanks to @charles-hood (PRs #4 to #6: dashboard timezone, alert docs, answers without posting text) and @perminder-klair (PR #7, the 0.3.8 security fixes), merged today.
+
+- STAR: a role can be starred so it never gets lost. `starred` is a real boolean on every job (false by default), returned by `GET /api/jobs` and `GET /api/jobs/<ref>`, set with `PATCH /api/jobs/<ref> {"starred": true|false}`, and filterable with `GET /api/jobs?starred=1`
+- Starred roles always sort first, above HOT and above the `newest_best` score, in both queue orders, and keep that place through every re-score and `queue_rank` renumbering. Only the web app can move a starred role to Stretch; an API caller with another `X-Actor` gets a 400
+- UI: a gold star toggle on every row of the Jobs list, on the job page and on the apply queue card; a ★ Starred page in the nav; a "Starred only" filter on the Jobs list. The Jobs list "fit" filter also redraws on change now
+- Fix: a partial PATCH can no longer touch the computed fields `company_paused`, `pause_until` and `pause_reason` (they come from the company skip list and apply limits), and `GET /api/jobs/<ref>` and the PATCH answer now include them, so a single job shows the same pause state as the list
+
 ## 0.5.0 — 2026-11-29
 
 A redesign of the UI. Same server, API and database; nothing to migrate.

@@ -422,7 +422,9 @@ def job_out(c, ref, full=True):
     if not row:
         return None
     d = json.loads(row["data"])
+    d["starred"] = is_starred(d)
     if full:
+        CP.annotate_jobs([d], CP.company_policy(c, all_jobs(c)))
         d["screenshots"] = [dict(r) for r in c.execute("SELECT id,filename,caption,ts FROM shots WHERE ref=? ORDER BY ts", (ref,))]
         d["history"] = [dict(r) for r in c.execute("SELECT ts,field,old,new,actor FROM history WHERE ref=? ORDER BY id DESC LIMIT 200", (ref,))]
         d["who_contacts"] = contacts_for(c, ref)
@@ -437,11 +439,21 @@ def is_hot(d):
     v = (d or {}).get("hot")
     return v is True or v == 1 or v == "true" or v == "1"
 
+def is_starred(d):
+    v = (d or {}).get("starred")
+    return v is True or v == 1 or v == "true" or v == "1"
+
+# Values the server computes on every read. They are never stored from a request, so a client that sends back
+# a whole job (or a partial one) cannot overwrite or wipe them. Company pause comes from the skip list and
+# apply limits (/api/company-skips, /api/company-limits), not from the job.
+DERIVED_FIELDS = frozenset(("company_paused", "pause_until", "pause_reason", "search", "n_answers", "n_custom",
+                            "n_questions", "who_contacts", "contacts_live"))
+
 def search_blob(d):
     parts = [d.get("ref"), d.get("company"), d.get("role"), d.get("location"),
              d.get("status"), d.get("remote"), d.get("jd") or "",
              d.get("stretch_reason") or "", "stretch" if is_stretch(d) else "",
-             "hot" if is_hot(d) else "", d.get("due_at") or "", d.get("due_label") or ""]
+             "hot" if is_hot(d) else "", "starred" if is_starred(d) else "", d.get("due_at") or "", d.get("due_label") or ""]
     return " ".join(p for p in parts if p)
 
 def _custom_count(ca):
@@ -455,6 +467,7 @@ def all_jobs(c, light=True):
     out = []
     for r in c.execute("SELECT data FROM jobs"):
         d = json.loads(r["data"])
+        d["starred"] = is_starred(d)
         if light:
             d["search"] = search_blob(d)
             d["n_answers"] = len(d.pop("answers", []) or [])
@@ -464,9 +477,9 @@ def all_jobs(c, light=True):
             d.pop("jd", None)
         out.append(d)
     if CFG.queue_order == "newest_best":
-        QO.order(out, CFG.today(), is_hot)
+        QO.order(out, CFG.today(), is_hot, is_starred)
     else:
-        out.sort(key=lambda d: (0 if is_hot(d) else 1, d.get("queue_rank") or 9999, d.get("ref")))
+        out.sort(key=lambda d: (0 if d["starred"] else 1, 0 if is_hot(d) else 1, d.get("queue_rank") or 9999, d.get("ref")))
     return out
 
 
@@ -567,8 +580,13 @@ def patch_job(c, ref, body, actor="web"):
     elif body.get("status") == "Closed" and d.get("status") != "Closed":
         body.setdefault("closed_at", now_et())
         body.setdefault("status_before_close", d.get("status") or "To apply")
+    if "starred" in body:
+        sv = body["starred"]
+        body["starred"] = sv is True or sv == 1 or (isinstance(sv, str) and sv.strip().lower() in ("true", "1", "yes"))
+        if body["starred"] is False and "starred" not in d:
+            body.pop("starred")  # unstarring a role that was never starred changes nothing
     for k, v in body.items():
-        if k in ("ref", "history", "screenshots", "undo_close"):
+        if k in ("ref", "history", "screenshots", "undo_close") or k in DERIVED_FIELDS:
             continue
         old = d.get(k)
         if old == v:
@@ -958,6 +976,8 @@ class H(BaseHTTPRequestHandler):
             st = q.get("status", [None])[0]
             if st:
                 jobs = [j for j in jobs if j.get("status") == st]
+            if (q.get("starred") or ["0"])[0] in ("1", "true", "yes"):
+                jobs = [j for j in jobs if j.get("starred")]
             stretch_q = (q.get("stretch") or ["0"])[0]
             if stretch_q in ("1", "true", "yes"):
                 jobs = [j for j in jobs if is_stretch(j)]
@@ -1154,6 +1174,9 @@ class H(BaseHTTPRequestHandler):
                 body["stretch_reason"] = reason
             # Reopen a closed fit-reason role into Stretch when asked.
             dcur = json.loads(row["data"])
+            if body["stretch"] and is_starred(dcur) and actor != "web":
+                # Starred roles stay where Fred put them. Only a click in the web app moves one to Stretch.
+                raise ValueError("%s is starred: only the web app can move it to Stretch" % ref)
             if body["stretch"] and dcur.get("status") == "Closed":
                 body["status"] = "To apply"
                 body["status_before_close"] = dcur.get("status_before_close") or dcur.get("status") or "To apply"

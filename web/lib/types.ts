@@ -97,6 +97,7 @@ export interface Job {
   stretch?: Flag
   stretch_reason?: string | null
   hot?: Flag
+  starred?: boolean
   due_at?: string | null
   due_label?: string | null
   fit_notes?: string | null

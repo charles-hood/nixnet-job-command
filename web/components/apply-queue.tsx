@@ -11,7 +11,7 @@ import { AnswerCard } from "@/components/answer-card"
 import { NlaButton, PolicyBanners, SkipCompanyButton, StretchMoveButton } from "@/components/company-actions"
 import { openAddJob } from "@/components/add-job"
 import { typingOrDialog } from "@/components/app-shell"
-import { copyText, CopyButton, JobBadges, JobLink, Ref, StatusBadge } from "@/components/job-bits"
+import { copyText, CopyButton, JobBadges, JobLink, Ref, StarButton, StatusBadge } from "@/components/job-bits"
 import { caItems, confirmDuplicates, CustomAnswersCard, DueCallout, DuplicateBanner, StretchReason, WhoToContact } from "@/components/job-sections"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -237,6 +237,7 @@ function QueueJob({
       <section className="flex flex-col gap-4 lg:sticky lg:top-20">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <StarButton job={job} />
             <Ref>{job.ref}</Ref>
             <JobBadges job={job} paused={isPaused(policy, job.company)} />
           </div>
