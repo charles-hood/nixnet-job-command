@@ -27,6 +27,11 @@ PORT = CFG.port
 BIND = list(CFG.bind)
 PROGRESS_START = CFG.progress_start  # may be None until first boot
 
+def configure_alerts():
+    """Load the [alerts] title rules. A bad rule is reported here, at startup, and never breaks an ingest."""
+    for problem in AL.configure(CFG.alerts):
+        sys.stderr.write("config: %s. That setting is ignored; a built-in rule of the same name still applies.\n" % problem)
+
 def apply_runtime():
     """Reload config (used by tests that set env after import)."""
     global ROOT, DATA, STATIC, SHOTS, DB, SEED, PORT, BIND, PROGRESS_START
@@ -40,6 +45,7 @@ def apply_runtime():
     PORT = CFG.port
     BIND = list(CFG.bind)
     PROGRESS_START = CFG.progress_start
+    configure_alerts()
 
 # On hold: a saved role with a blocker (hold_reason); it is out of the apply queue but not closed.
 # Recruiter screen: the first call after applying. No response: applied and never heard back.

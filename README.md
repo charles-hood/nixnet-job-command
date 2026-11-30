@@ -116,7 +116,7 @@ Your agents (or you) can pull from all of this:
 - **Company career boards:** Greenhouse, Ashby, Lever, and the rest. The ATS is recorded on the card so you know the form you are walking into.
 - **Startup lists and outlier roundups:** batch imports, scored and queued the same as a single link.
 
-**Job alerts, handled.** Alert emails (LinkedIn, Dice and Built In digests today) go straight in. Whoever has your mail hands the text to `POST /api/alerts/ingest`; the app parses each role, drops the ones you already track (same LinkedIn job id, same URL, or same company plus a near-identical title, in any status, so a role you closed never comes back), and triages the rest by title. Roles that look like your target work (solutions, forward deployed, applied AI) join the apply queue; everything else lands in Stretch with a reason. It remembers which emails it has read, so running it again is safe, and `dry_run` shows what would happen first.
+**Job alerts, handled.** Alert emails (LinkedIn, Dice and Built In digests today) go straight in. Whoever has your mail hands the text to `POST /api/alerts/ingest`; the app parses each role, drops the ones you already track (same LinkedIn job id, same URL, or same company plus a near-identical title, in any status, so a role you closed never comes back), and triages the rest by title. Roles that look like your target work join the apply queue; everything else lands in Stretch with a reason. The built-in title rules fit a solutions, forward deployed and applied AI search; the `[alerts]` section of `config.toml` sets your own target titles, switches a built-in rule off, or adds one (see `config.example.toml`). Pay lines in dollars, pounds and euros are read. It remembers which emails it has read, so running it again is safe, and `dry_run` shows what would happen first.
 
 ```bash
 curl -s localhost:8742/api/alerts/ingest -d '{"emails":[{"id":"<gmail id>","subject":"...","text":"<email body>"}],"dry_run":true}'
@@ -270,7 +270,7 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, `no_response_days`, `markdown_dir`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, job-alert title rules (`[alerts]`), `no_response_days`, `markdown_dir`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
 | `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet, `rules` and `facts` for what may be said |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |

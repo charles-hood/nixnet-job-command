@@ -633,6 +633,84 @@ View job: https://www.linkedin.com/comm/jobs/view/9000000004/?trackingId=jkl
         self.assertEqual(AL.triage("Sr. Solutions Architect, AI Infrastructure")[0], "main")
 
 
+    def test_alert_triage_rules_from_config(self):
+        AL = __import__("alerts")
+        try:
+            # A search in another field: its own target titles, the leadership rule off, one rule added.
+            problems = AL.configure({
+                "main": {"pattern": r"full[- ]stack|react native|product engineer"},
+                "stretch": {
+                    "leadership": {"enabled": False},
+                    "junior": {"unless": "associate director"},
+                    "contract": {"pattern": r"\bcontract\b", "reason": "Contract role."},
+                },
+            })
+            self.assertEqual(problems, [])
+            self.assertEqual(AL.triage("Senior Full-Stack Engineer"), ("main", ""))
+            self.assertEqual(AL.triage("Engineering Manager, React Native")[0], "main")        # leadership rule is off
+            self.assertEqual(AL.triage("Associate Director, Product Engineer")[0], "main")     # the junior exception
+            self.assertEqual(AL.triage("Associate Product Engineer")[0], "stretch")            # the built-in still runs
+            self.assertEqual(AL.triage("Full Stack Engineer (Contract)"), ("stretch", "Contract role."))
+            lane, reason = AL.triage("Forward Deployed Engineer")                              # no longer a target
+            self.assertEqual(lane, "stretch")
+            self.assertNotIn("solutions", reason)
+            # A pattern that does not compile is reported and ignored; the built-in rule keeps working.
+            problems = AL.configure({"main": {"pattern": "("}, "stretch": {"junior": {"pattern": "["}, "new": {"reason": "x"}}})
+            self.assertEqual(len(problems), 3)
+            self.assertEqual(AL.triage("Forward Deployed Engineer")[0], "main")
+            self.assertEqual(AL.triage("Junior Solutions Engineer")[0], "stretch")
+        finally:
+            AL.configure(None)
+        self.assertEqual(AL.triage("Forward Deployed Engineer")[0], "main")                    # back to the defaults
+        self.assertEqual(AL.triage("Director of Solutions Engineering")[0], "stretch")
+
+    def test_alert_rules_read_the_same_with_and_without_tomllib(self):
+        import config
+        text = """
+[alerts.main]
+pattern = 'full[- ]stack|\\bai\\s+engineer'
+no_match_reason = "Not my field."
+
+[alerts.stretch.leadership]
+enabled = false
+
+[alerts.stretch.clearance]
+pattern = "clearance|ts\\\\s*/\\\\s*sci"
+reason = "Needs \\"clearance\\"."
+"""
+        got = config._parse_toml_fallback(text)
+        self.assertEqual(got["alerts"]["main"]["pattern"], r"full[- ]stack|\bai\s+engineer")   # literal string, as written
+        self.assertEqual(got["alerts"]["stretch"]["clearance"]["pattern"], r"clearance|ts\s*/\s*sci")   # basic string, unescaped
+        self.assertEqual(got["alerts"]["stretch"]["clearance"]["reason"], 'Needs "clearance".')
+        self.assertIs(got["alerts"]["stretch"]["leadership"]["enabled"], False)
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            return
+        self.assertEqual(tomllib.loads(text), got)
+
+    def test_alert_pay_lines_in_pounds_and_euros(self):
+        AL = __import__("alerts")
+        text = """Your job alert for Full Stack Engineer in United Kingdom
+Senior Full Stack Engineer
+Acme Cloud
+London, England, United Kingdom (Hybrid)
+£70K/yr - £90K/yr
+View job: https://www.linkedin.com/comm/jobs/view/9100000001/?trackingId=x
+----------------------------------------
+Lead Engineer
+Globex AI
+Berlin, Germany
+€80,000 - €95,000
+View job: https://www.linkedin.com/comm/jobs/view/9100000002/?trackingId=y
+----------------------------------------
+"""
+        got = AL.parse_linkedin(text, "e-uk")
+        self.assertEqual([(g["title"], g["company"], g["comp"]) for g in got],
+                         [("Senior Full Stack Engineer", "Acme Cloud", "£70K/yr - £90K/yr"),
+                          ("Lead Engineer", "Globex AI", "€80,000 - €95,000")])
+        self.assertEqual(got[0]["location"], "London, England, United Kingdom (Hybrid)")
+
     def test_alert_same_title_different_postings_both_appear(self):
         AL = __import__("alerts")
         jobs = [{"ref": "J-900", "company": "Acme Cloud", "role": "Solutions Architect", "status": "Applied", "date_applied": "2026-11-20"},
