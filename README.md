@@ -197,8 +197,20 @@ Company limits and skips live in the same system. If a company caps you at three
 - **Who to contact**, stored locally
 - **Duplicate guard** on URL or company plus similar title
 - **Answer library**, referrals, 1Password identity sheet, local screenshots, CSV/JSON export
+- **Markdown export and import**: one file per role, both ways
 
 All of it runs from a SQLite file in `data/`. Your real search never has to leave the machine.
+
+### Your roles as Markdown files
+
+The database is the store, and every role can also be a plain file: YAML frontmatter for the fields, then sections for the summary, your notes, the activity log and the job description.
+
+```
+python3 builder/markdown_tool.py export                      # one .md per role, in a folder per status
+python3 builder/markdown_tool.py import ~/notes/applications --dry-run
+```
+
+Export writes into `data/markdown/` (or `markdown_dir` in `config.toml`), so you can search the tracker with grep, keep it in git, or let an agent read it without the API. Import reads a folder of such files. A file needs only a company and a title, and a tracker kept by hand reads too: lowercase statuses such as `interested`, `applied` and `recruiter-screen`, `salary_min` and `salary_max`, a `job_url`, and a folder per status. A file that describes a role you already track updates it and keeps your edits (`--overwrite` lets the file win); nothing is deleted. The Data page has the same two buttons.
 
 ---
 
@@ -234,7 +246,7 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, `no_response_days`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, `no_response_days`, `markdown_dir`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
 | `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet, `rules` and `facts` for what may be said |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |

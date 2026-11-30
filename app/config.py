@@ -256,6 +256,10 @@ class Config:
             or g("db_file")
             or "njc.db"
         )
+        # Where "export to Markdown" writes one file per role. Inside the data directory unless you name a folder.
+        self.markdown_dir = os.path.expanduser(
+            os.environ.get("NJC_MARKDOWN_DIR") or g("markdown_dir") or os.path.join(self.data_dir, "markdown")
+        )
         seed_default = os.path.join(root, "seed", "example_seed.json")
         seed_raw = (
             os.environ.get("NJC_SEED")

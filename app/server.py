@@ -12,6 +12,7 @@ import alerts as AL
 import queue_order as QO
 import company_policy as CP
 import profile_rules as PR
+import markdown as MD
 from config import CFG, VERSION
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
@@ -668,6 +669,95 @@ def alerts_ingest(c, b, actor="job-alerts"):
     return out
 
 
+# ---- roles as Markdown files (see markdown.py) ----
+MD_MANIFEST = ".njc-export.json"
+
+def markdown_files(c):
+    """{relative file name: text} for every role."""
+    return {MD.file_name(j): MD.job_to_md(j) for j in (job_out(c, r["ref"]) for r in c.execute("SELECT ref FROM jobs ORDER BY ref").fetchall())}
+
+def markdown_export(c):
+    """Write one file per role under the configured folder. Files this app wrote before and no longer needs
+    (a role that changed status, so changed folder) are removed. Nothing else in the folder is touched."""
+    root = os.path.abspath(CFG.markdown_dir)
+    os.makedirs(root, exist_ok=True)
+    manifest = os.path.join(root, MD_MANIFEST)
+    try:
+        with open(manifest, encoding="utf-8") as f:
+            before = set(json.load(f).get("files") or [])
+    except (OSError, ValueError):
+        before = set()
+    files = markdown_files(c)
+    written = 0
+    for rel, text in files.items():
+        fp = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        try:
+            with open(fp, encoding="utf-8") as f:
+                if f.read() == text:
+                    continue
+        except OSError:
+            pass
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(text)
+        written += 1
+    removed = 0
+    for rel in before - set(files):
+        fp = os.path.normpath(os.path.join(root, rel))
+        if fp.startswith(root + os.sep) and fp.endswith(".md") and os.path.isfile(fp):
+            os.remove(fp)
+            removed += 1
+    with open(manifest, "w", encoding="utf-8") as f:
+        json.dump({"exported_at": now(), "files": sorted(files)}, f, indent=1)
+    return {"dir": root, "roles": len(files), "written": written, "unchanged": len(files) - written, "removed": removed}
+
+def markdown_import(c, b, actor="import"):
+    """Body: {"files": [{"name", "text"}], "dry_run": bool, "overwrite": bool}. Each file is one role. A file that
+    describes a role already tracked updates it the way /api/import does (your edits are kept unless overwrite);
+    the rest are added. Nothing is deleted."""
+    jobs = all_jobs(c, light=False)
+    plan, skipped, batch = [], [], []
+    for f in b.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        name = str(f.get("name") or "")[:300]
+        if name.replace("\\", "/").rsplit("/", 1)[-1].lower() in ("readme.md", "index.md"):
+            skipped.append({"name": name, "why": "not a role file"})
+            continue
+        j = MD.md_to_job(f.get("text") or "", name)
+        if not j:
+            skipped.append({"name": name, "why": "no company and title found"})
+            continue
+        if j.get("ref") and not valid_ref(j["ref"]):
+            j.pop("ref")
+        hit = MD.match_existing(j, jobs + batch)
+        if hit and hit.startswith("(new "):
+            skipped.append({"name": name, "why": "same role as another file in this import"})
+            continue
+        if hit:
+            j["ref"] = hit
+            cur = next(x for x in jobs if x.get("ref") == hit)
+            if str(cur.get("created_at") or "")[:10] == j.get("created_at"):
+                j.pop("created_at")          # keep the stored time of day
+            j.pop("source_file", None) if cur.get("source_file") else None
+        else:
+            j.pop("ref", None) if not valid_ref(j.get("ref")) else None
+            batch.append(dict(j, ref=j.get("ref") or "(new %d)" % len(batch)))
+        plan.append({"name": name, "ref": j.get("ref") or "", "company": j["company"], "role": j["role"],
+                     "status": j.get("status") or "To apply", "action": "update" if hit else "add", "_job": j})
+    out = {"dry_run": bool(b.get("dry_run")), "files": len(b.get("files") or []), "skipped": skipped,
+           "add": sum(1 for p in plan if p["action"] == "add"), "update": sum(1 for p in plan if p["action"] == "update")}
+    if not out["dry_run"] and plan:
+        res = seed_import(c, {"jobs": [p["_job"] for p in plan]}, actor=actor, overwrite=bool(b.get("overwrite")))
+        out.update({"added": res["added"], "updated": res["updated"]})
+        if res.get("rejected"):
+            out["rejected"] = res["rejected"]
+        for p in plan:
+            p["ref"] = p["_job"].get("ref") or p["ref"]
+    out["roles"] = [{k: v for k, v in p.items() if k != "_job"} for p in plan]
+    return out
+
+
 def patch_job(c, ref, body, actor="web"):
     row = c.execute("SELECT data FROM jobs WHERE ref=?", (ref,)).fetchone()
     if not row:
@@ -1150,6 +1240,16 @@ class H(BaseHTTPRequestHandler):
             data = {"exported_at": now(), "version": VERSION, "jobs": [job_out(c, j["ref"]) for j in all_jobs(c)],
                     "answers": [answer_row(r) for r in c.execute("SELECT * FROM answers")], "feedback": [dict(r) for r in c.execute("SELECT * FROM feedback")]}
             return self.send(200, json.dumps(data, indent=1), "application/json", {"Content-Disposition": "attachment; filename=nixnet-job-command-%s.json" % datetime.date.today()})
+        if p == "/api/export.md":
+            # One role as Markdown (?ref=J-001), or every role in one download.
+            ref = (q.get("ref") or [""])[0]
+            if ref:
+                j = job_out(c, ref) if valid_ref(ref) else None
+                if not j:
+                    return self.send(404, {"error": "not found"})
+                return self.send(200, MD.job_to_md(j), "text/markdown; charset=utf-8")
+            text = "\n\n".join("<!-- file: %s -->\n%s" % (name, body) for name, body in markdown_files(c).items())
+            return self.send(200, text, "text/markdown; charset=utf-8", {"Content-Disposition": "attachment; filename=nixnet-job-command-%s.md" % datetime.date.today()})
         if p == "/api/export.csv":
             buf = io.StringIO(); w = csv.writer(buf); w.writerow(CSV_COLS)
             for j in all_jobs(c):
@@ -1297,6 +1397,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if p == "/api/alerts/ingest" and method == "POST":
             return self.send(200, alerts_ingest(c, b, actor if actor != "web" else "job-alerts"))
+        if p == "/api/export/markdown" and method == "POST":
+            # Writes into the configured folder only (markdown_dir). A request cannot name a path.
+            return self.send(200, markdown_export(c))
+        if p == "/api/import/markdown" and method == "POST":
+            return self.send(200, markdown_import(c, b, actor=actor))
         if p == "/api/import" and method == "POST":
             # Accepts {"jobs":[...], "answers":[...]} (e.g. a seed refresh or an export). Never deletes.
             return self.send(200, seed_import(c, b, actor=actor, overwrite=bool(b.get("overwrite"))))

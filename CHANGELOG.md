@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Roles as Markdown files. The database stays the store; each role can be written as one `.md` file (YAML frontmatter for the fields, then Summary, Requirements, Gaps, Application notes, Activity, Interview notes and Original job description) and read back
+- `POST /api/export/markdown` writes one file per role, in a folder per status, into `markdown_dir` (config or `NJC_MARKDOWN_DIR`; default `data/markdown`). A request cannot name a path. Files the app wrote before and no longer needs are removed; any other file in the folder is left alone. `GET /api/export.md?ref=<ref>` returns one role, and without `ref` every role in one download
+- `POST /api/import/markdown {"files":[{"name","text"}], "dry_run", "overwrite"}` reads one role per file. It needs only a company and a title, and also reads a hand-kept tracker: lowercase statuses (`interested`, `applied`, `recruiter-screen`, `no-response` and so on, or the folder name), `salary_min`/`salary_max`/`salary_currency`, `job_url`, `interest` out of 10, `tags`, and dated lines under Activity. A file matching a tracked role (its `ref`, the same file name, the same posting, or the same company and title) updates it with the rules of `/api/import`; the rest are added. A section with no field of its own is kept in the notes
+- `builder/markdown_tool.py export` and `import <folder> [--dry-run] [--overwrite]` do both from the command line; the Data page has a button for each
+- The job page shows a role's `requirements` when it has them
+
 - Profile rules: `profile.json` takes a `rules` list (standing instructions, each with optional `never_say` phrases) and a `facts` list (short confirmed answers with a `confirmed` date). More can be added in the app; those are kept in settings as `profile_rules` and `profile_facts`, and a fact saved in the app replaces a `profile.json` fact with the same question
 - `GET /api/profile` returns the profile, the rules and the facts in one read, for an agent to load before it writes anything. `POST /api/profile/check {"text"}` lists any forbidden phrase in a draft (whole words, any letter case). `POST /api/profile/facts {"q","a"}` saves a confirmed answer dated today, and `POST /api/profile/rules {"rule","never_say"}` adds a rule
 - Custom answers: a generated answer that uses a `never_say` phrase is marked Needs review with a note naming the phrase

@@ -360,6 +360,158 @@ class ApiTests(unittest.TestCase):
         self._send("POST", "/api/settings", {"profile_rules": []})
         self.assertEqual([r for r in self.get("/api/profile")[1]["rules"] if r["source"] == "app"], [])
 
+    # ---- roles as Markdown ----
+    HAND_KEPT = """---
+company: Hand Kept Co
+title: 'Staff Engineer, Platform'
+location: UK - London
+work_arrangement: hybrid
+employment_type: full-time
+status: recruiter-screen
+date_found: '2031-05-01'
+date_applied: '2031-05-03'
+last_activity: '2031-05-09'
+next_action: Send availability for the screen.
+next_action_date: '2031-05-12'
+job_url: https://jobs.example.com/hand-kept/staff-platform?utm_source=x
+source: A recruiter message, then the employer's own
+  listing was verified
+salary_min: 90000
+salary_max: 110000
+salary_currency: GBP
+contact_name: Sam Recruiter
+contact_email: sam@example.com
+interest: 8
+tags:
+- platform
+- typescript
+---
+
+# Hand Kept Co: Staff Engineer, Platform
+
+## Summary
+
+Strong match on the platform work.
+
+## Requirements
+
+- Eight years of TypeScript.
+
+## Fit assessment
+
+Kubernetes depth is not established.
+
+## Application notes
+
+Applied with the standard resume.
+
+## Salary research
+
+Glassdoor says the band is fair.
+
+## Activity
+
+- 2031-05-09: Recruiter replied and asked for
+  availability.
+- 2031-05-03: Applied through the careers page.
+- Found the role.
+
+## Interview notes
+
+## Original job description
+
+# Staff Engineer, Platform
+
+## About us
+
+We build platforms.
+"""
+
+    def test_markdown_reads_a_hand_kept_tracker_file(self):
+        MD = __import__("markdown")
+        j = MD.md_to_job(self.HAND_KEPT, "applications/recruiter-screen/2031-05-01-hand-kept-co-staff-engineer.md")
+        self.assertEqual((j["company"], j["role"], j["status"], j["source_status"]),
+                         ("Hand Kept Co", "Staff Engineer, Platform", "Recruiter screen", "recruiter-screen"))
+        self.assertEqual((j["remote"], j["created_at"], j["date_applied"], j["follow_up"]), ("hybrid", "2031-05-01", "2031-05-03", "2031-05-12"))
+        self.assertEqual(j["source"], "A recruiter message, then the employer's own listing was verified")      # a folded value
+        self.assertEqual((j["comp"], j["comp_max"], j["fit_score"], j["skills"]), ("£90,000 – £110,000", 110000, 80, ["platform", "typescript"]))
+        self.assertEqual(j["contacts"], "Sam Recruiter, sam@example.com")
+        self.assertEqual((j["fit_notes"], j["gaps"]), ("Strong match on the platform work.", "Kubernetes depth is not established."))
+        self.assertIn("## Salary research\nGlassdoor", j["notes"])                    # a section with no field of its own is kept
+        self.assertTrue(j["jd"].startswith("# Staff Engineer, Platform"))
+        self.assertIn("## About us", j["jd"])                                          # the advert's own headings stay in it
+        self.assertEqual([(e["date"], e["text"]) for e in j["activity"]],
+                         [("2031-05-09", "Recruiter replied and asked for availability."), ("2031-05-03", "Applied through the careers page."),
+                          ("2031-05-09", "Found the role.")])                          # an undated note takes last_activity
+        # A folder name is a status when the file names none; a file with no company and title is not a role.
+        self.assertEqual(MD.md_to_job("# Folder Co: Engineer\n", "tracker/on-hold/x.md")["status"], "On hold")
+        self.assertIsNone(MD.md_to_job("# Job applications\n\nHow this folder works.", "applications/README.md"))
+        # Written out and read back, it is the same role.
+        back = MD.md_to_job(MD.job_to_md(dict(j, ref="J-RT")), "x.md")
+        for k in ("company", "role", "status", "location", "remote", "date_applied", "follow_up", "next_action", "posting_url",
+                  "comp", "comp_max", "fit_score", "skills", "fit_notes", "gaps", "requirements", "notes", "jd"):
+            self.assertEqual(back.get(k), j.get(k), k)
+        self.assertEqual(sorted((e["date"], e["text"]) for e in back["activity"]), sorted((e["date"], e["text"]) for e in j["activity"]))
+
+    def test_markdown_matching_keeps_distinct_postings_apart(self):
+        MD = __import__("markdown")
+        tracked = [{"ref": "J-1", "company": "Acme", "role": "Engineer", "posting_url": "https://uk.indeed.com/viewjob?jk=aaa&from=serp"},
+                   {"ref": "J-2", "company": "Board Co", "role": "Lead", "posting_url": "https://board.example.com/search?q=lead"},
+                   {"ref": "J-3", "company": "No Link Ltd", "role": "Staff Engineer"}]
+        m = lambda **j: MD.match_existing(j, tracked)
+        self.assertEqual(m(company="Globex", role="Developer", posting_url="https://uk.indeed.com/viewjob?jk=bbb"), "")       # the query names the posting
+        self.assertEqual(m(company="Acme", role="Engineer", posting_url="https://uk.indeed.com/viewjob?utm_source=x&jk=aaa"), "J-1")   # tracking is ignored
+        self.assertEqual(m(company="Other Co", role="Designer", posting_url="https://board.example.com/search?q=lead"), "")   # a board's search page is not a role
+        self.assertEqual(m(company="Acme", role="Engineer", posting_url="https://jobs.example.com/acme/2"), "")              # a second posting of one title
+        self.assertEqual(m(company="no link ltd", role="Staff  Engineer", posting_url="https://jobs.example.com/nl/1"), "J-3")
+        self.assertEqual(m(ref="J-2", company="Renamed", role="Renamed"), "J-2")
+
+    def test_markdown_import_and_export(self):
+        name = "applications/recruiter-screen/2031-05-01-hand-kept-co-staff-engineer.md"
+        files = [{"name": name, "text": self.HAND_KEPT}, {"name": "applications/README.md", "text": "# Job applications\n"},
+                 {"name": "applications/applied/blank.md", "text": "nothing here"}]
+        dry = self._send("POST", "/api/import/markdown", {"files": files, "dry_run": True})[1]
+        self.assertEqual((dry["add"], dry["update"], len(dry["skipped"])), (1, 0, 2))
+        self.assertFalse([j for j in self.get("/api/jobs")[1] if j["company"] == "Hand Kept Co"])                 # a dry run adds nothing
+        done = self._send("POST", "/api/import/markdown", {"files": files})[1]
+        self.assertEqual((done["added"], done["roles"][0]["action"]), (1, "add"))
+        ref = done["roles"][0]["ref"]
+        got = self.get("/api/jobs/" + ref)[1]
+        self.assertEqual((got["status"], got["date_applied"], got["next_action"], got["source_file"]), ("Recruiter screen", "2031-05-03", "Send availability for the screen.", name))
+        self.assertEqual(len(got["activity"]), 3)
+        # Importing the same file again matches the role (same file name, same posting) and changes nothing you edited.
+        self._send("PATCH", "/api/jobs/" + ref, {"status": "Interview scheduled", "notes": "My own note"})
+        again = self._send("POST", "/api/import/markdown", {"files": files[:1]})[1]
+        self.assertEqual((again["add"], again["update"], again["roles"][0]["ref"]), (0, 1, ref))
+        got = self.get("/api/jobs/" + ref)[1]
+        self.assertEqual((got["status"], got["notes"], len(got["activity"])), ("Interview scheduled", "My own note", 3))
+        # One role as Markdown, carrying its ref, reads back onto the same role.
+        status, text = self.get("/api/export.md?ref=" + ref)
+        text = text.decode()
+        self.assertIn('ref: "%s"' % ref, text)
+        self.assertIn('status: "Interview scheduled"', text)
+        self.assertIn("- 2031-05-03: Applied through the careers page.", text)
+        edited = text.replace("My own note", "Edited in the file")
+        over = self._send("POST", "/api/import/markdown", {"files": [{"name": "anything.md", "text": edited}], "overwrite": True})[1]
+        self.assertEqual(over["roles"][0]["ref"], ref)
+        self.assertEqual(self.get("/api/jobs/" + ref)[1]["notes"], "Edited in the file")
+        # Export writes a folder per status into the configured folder, and tidies up after a status change.
+        out = self._send("POST", "/api/export/markdown", {})[1]
+        root = Path(out["dir"])
+        self.assertEqual(root.resolve(), Path(self.server_mod.CFG.markdown_dir).resolve())
+        self.assertEqual(out["roles"], len(self.get("/api/jobs")[1]))
+        mine = list(root.glob("interview-scheduled/%s-hand-kept-co-*.md" % ref))
+        self.assertEqual(len(mine), 1)
+        self._send("PATCH", "/api/jobs/" + ref, {"status": "Offer"})
+        other = root / "keep-me.md"
+        other.write_text("not ours", encoding="utf-8")
+        out = self._send("POST", "/api/export/markdown", {})[1]
+        self.assertEqual((out["written"], out["removed"]), (1, 1))
+        self.assertFalse(mine[0].exists())
+        self.assertTrue(list(root.glob("offer/%s-hand-kept-co-*.md" % ref)))
+        self.assertTrue(other.exists())                                                 # a file the app did not write is left alone
+        self.assertEqual(self._send("POST", "/api/export/markdown", {})[1]["written"], 0)
+
     # ---- job-alert intake ----
     ALERT = """Your job alert for Solutions Engineer in United States
 Forward Deployed Engineer

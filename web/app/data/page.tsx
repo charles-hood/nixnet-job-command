@@ -36,6 +36,90 @@ function ImportJson() {
   )
 }
 
+interface MdExport {
+  dir: string
+  roles: number
+  written: number
+  removed: number
+}
+interface MdImport {
+  add: number
+  update: number
+  skipped: { name: string; why: string }[]
+}
+
+// One .md file per role: frontmatter for the fields, sections for the notes and the job description.
+function Markdown() {
+  const [last, setLast] = React.useState<MdExport | null>(null)
+  const [busy, setBusy] = React.useState(false)
+  const picker = React.useRef<HTMLInputElement>(null)
+  const exportAll = async () => {
+    setBusy(true)
+    try {
+      const r = await api<MdExport>("/api/export/markdown", { method: "POST", body: {} })
+      setLast(r)
+      toast(`${r.roles} roles written as Markdown`)
+    } catch {
+    } finally {
+      setBusy(false)
+    }
+  }
+  const importFiles = async (list: FileList | null) => {
+    if (!list?.length) return
+    setBusy(true)
+    try {
+      const all = Array.from(list).filter((f) => f.name.toLowerCase().endsWith(".md"))
+      const files = await Promise.all(all.map(async (f) => ({ name: f.webkitRelativePath || f.name, text: await f.text() })))
+      let add = 0
+      let update = 0
+      let skipped = 0
+      for (let i = 0; i < files.length; i += 100) {
+        const r = await api<MdImport>("/api/import/markdown", { method: "POST", body: { files: files.slice(i, i + 100) } })
+        add += r.add
+        update += r.update
+        skipped += r.skipped.length
+      }
+      toast(`Added ${add}, matched ${update} already tracked${skipped ? `, skipped ${skipped}` : ""}`)
+      await refreshAll()
+    } catch {
+    } finally {
+      setBusy(false)
+      if (picker.current) picker.current.value = ""
+    }
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={exportAll} disabled={busy}>
+          Write Markdown files
+        </Button>
+        <Button variant="outline" onClick={() => picker.current?.click()} disabled={busy}>
+          Import .md files…
+        </Button>
+        <input
+          ref={picker}
+          type="file"
+          accept=".md,text/markdown"
+          multiple
+          className="sr-only"
+          aria-label="Markdown files to import"
+          onChange={(e) => importFiles(e.target.files)}
+        />
+      </div>
+      {last && (
+        <p className="text-sm text-muted-foreground">
+          {last.roles} roles in <code className="font-mono text-xs text-success">{last.dir}</code> ({last.written} written,{" "}
+          {last.removed} old files removed).
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Each file is one role, in a folder named after its status. Importing a file that describes a role you already track
+        updates it and keeps your edits; anything else is added. Nothing is deleted.
+      </p>
+    </div>
+  )
+}
+
 const C = ({ children }: { children: React.ReactNode }) => <code className="font-mono text-xs text-success">{children}</code>
 
 const API_ROWS: [React.ReactNode, React.ReactNode][] = [
@@ -91,6 +175,20 @@ const API_ROWS: [React.ReactNode, React.ReactNode][] = [
   ],
   [<C key="c">POST /api/import</C>, "Merge jobs and answers, never deletes"],
   [<C key="c">GET /api/export.csv|json</C>, "Exports"],
+  [
+    <C key="c">GET /api/export.md?ref=J-001</C>,
+    <>
+      One role as a Markdown file (leave out <C>ref</C> for every role in one download). <C>POST /api/export/markdown</C>{" "}
+      writes one file per role into the Markdown folder (<C>markdown_dir</C> in config)
+    </>,
+  ],
+  [
+    <C key="c">POST /api/import/markdown</C>,
+    <>
+      <C>{'{"files":[{"name":"applied/acme.md","text":"…"}]}'}</C>: one role per file. Add <C>dry_run</C> to preview and{" "}
+      <C>overwrite</C> to let the file win. <C>python3 builder/markdown_tool.py import &lt;folder&gt;</C> sends a whole folder
+    </>,
+  ],
   [<C key="c">GET /api/history</C>, "Every change, newest first"],
   [<C key="c">GET /api/company-policy</C>, "Skips, apply limits, and computed caps"],
   [<C key="c">POST /api/company-skips</C>, <>Pause a company (<C>{'{"company":"Acme","until":"2026-12-18"}'}</C>). <C>until</C> is optional.</>],
@@ -118,6 +216,15 @@ export default function Page() {
               <Button asChild variant="outline">
                 <a href="/api/export.json">Download JSON (everything)</a>
               </Button>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Markdown files</CardTitle>
+              <CardDescription>Your roles as plain files, to search, keep in git, or bring in from a folder of notes.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Markdown />
             </CardContent>
           </Card>
           <Card>

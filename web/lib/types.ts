@@ -121,6 +121,7 @@ export interface Job {
 
 export interface JobDetail extends Job {
   jd?: string | null
+  requirements?: string | null
   crawled_at?: string | null
   demo_idea?: string | null
   questions?: FormQuestion[]

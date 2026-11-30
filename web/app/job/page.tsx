@@ -541,9 +541,15 @@ function JobView({ job }: { job: JobDetail }) {
               <CardTitle className="text-lg">Why it fits</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              <p>{job.fit_notes}</p>
+              <p className="whitespace-pre-wrap">{job.fit_notes}</p>
+              {job.requirements && (
+                <div className="text-sm">
+                  <b>Requirements:</b>
+                  <div className="whitespace-pre-wrap text-foreground/85">{job.requirements}</div>
+                </div>
+              )}
               {job.gaps && (
-                <p className="text-sm">
+                <p className="text-sm whitespace-pre-wrap">
                   <b>Gaps to address:</b> {job.gaps}
                 </p>
               )}

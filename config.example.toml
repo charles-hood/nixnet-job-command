@@ -18,6 +18,7 @@ bind = "127.0.0.1"
 # dev_origins = ["http://localhost:3000"]
 # data_dir = "./data"   # keep this on a LOCAL disk, not a network share
 # db_file = "njc.db"     # keep an existing name, for example "jcc.db"
+# markdown_dir = "./data/markdown"   # where "Write Markdown files" puts one .md per role
 # profile_path = "./profile.json"
 # seed_path = "./seed/example_seed.json"   # "none" turns seeding off
 
