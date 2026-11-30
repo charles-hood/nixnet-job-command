@@ -69,6 +69,20 @@ A weak fit (below 70) still goes in, in the Stretch lane with a `stretch_reason`
 
 Finish with `POST /api/jobs/<ref>/activity` saying how it was found and that no application was started.
 
+### Scanning a job board
+
+Each board has its own skill, which says where to look and what is odd about that site. The steps around it are the same for every board:
+
+1. **Sign-in.** Before you open a board that needs one, ask the candidate whether they are signed in. Do not probe for it. Use their own browser, in a new tab. If a login wall, a CAPTCHA or a bot check survives one short wait and one retry, stop that board and say so in the report. Leave a few seconds between page loads.
+2. **Collect.** Take the role terms and locations from the profile's `fit` block, or from the URL the candidate pasted. From the listings take `title | company | location | pay | link` for every title that could fit.
+3. **Look up.** `GET /api/lookup` for each. Skip what is `tracked`. For a company in `same_company`, read the tracked role: it may be the same vacancy found earlier on another board.
+4. **Read and screen.** Read the promising adverts in full. Drop a role, with the reason in your report, when its core stack or specialism is one the profile does not support, its location or work authorisation rules it out, its pay is clearly below the profile's floor, its level is wrong, or the advert is too vague to judge. Keep a role with one gap the candidate could clear, and write the gap down.
+5. **Add.** Follow "Adding a role". `source` names the board, the search or feed, and the date read. Then look each link up again: it should return exactly the role you added. Close the tab you opened.
+6. **Report.** A table sorted by score: role and ref, pay, location and arrangement, main gap, closing date. Under it, the roles you dropped with short reasons and the questions only the candidate can answer. State that nothing was applied for and nobody was messaged.
+7. **Notes.** When the board has moved, changed layout or blocked you, correct its entry in `docs/ats-notes.md` and date it.
+
+On a board you never click Apply, Request intro, Message, Accept or Decline, and never change a profile setting.
+
 ### Filling a form
 
 Use the browser the candidate is signed in to, through whatever tool drives it. Do not open a fresh profile: the sign-ins and saved drafts are in theirs.

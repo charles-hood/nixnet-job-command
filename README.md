@@ -56,10 +56,15 @@ The repo ships the agent side too. `AGENTS.md` is the rulebook an agent reads fi
 | Skill | What it does |
 |---|---|
 | `job-link-to-tracker` | Reads one job link, checks it is new, scores it against your profile, adds it |
-| `job-email-tracker` | Reads recent job mail: receipts, replies, rejections and interview requests update their roles, and alert digests become new ones |
-| `job-boards-to-tracker` | Sweeps Welcome to the Jungle, Wellfound, Cord, Haystack and the Hacker News hiring thread |
+| `job-email-tracker` | Reads recent job mail: receipts, replies, rejections and interview requests update their roles, and alert digests become new ones. Uses Porch Mail when it is installed, otherwise the mail tool you connected |
 | `indeed-jobs-to-tracker` | Searches Indeed, reads the adverts that could fit, adds the worthwhile ones |
 | `linkedin-top-applicant-tracker` | Reviews LinkedIn's Top Applicant collection |
+| `wttj-jobs-to-tracker` | Reads your matches on Welcome to the Jungle (Otta) |
+| `wellfound-jobs-to-tracker` | Searches Wellfound's role lists |
+| `cord-jobs-to-tracker` | Reads Cord's feed and records company messages waiting for your reply |
+| `haystack-jobs-to-tracker` | Reads Haystack's feed and inbox |
+| `hn-hiring-to-tracker` | Reads the Hacker News "Who is hiring?" thread |
+| `job-boards-to-tracker` | Runs the board skills above as one sweep, with one combined report |
 | `job-pick-and-prepare` | Picks the strongest role in your queue and fills its form up to the review page |
 | `linkedin-easy-apply-prepare` | Finds a fresh Easy Apply role and fills it up to the review page |
 
