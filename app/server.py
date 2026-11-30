@@ -580,6 +580,7 @@ def profile_out(c):
     """What a person or an agent needs before writing anything for an application: the profile, the rules for
     what may be said, and the short answers already confirmed."""
     prof = {k: v for k, v in (CFG.profile or {}).items() if k not in ("rules", "facts")}
+    prof.setdefault("default_resume", CFG.default_resume)
     return {"profile": prof, "rules": profile_rules(c), "facts": profile_facts(c),
             "example_profile": os.path.basename(CFG.profile_path or "") == "profile.example.json",
             "read_me": "Use only what is here or what the candidate tells you. Follow every rule. When a form asks "
@@ -667,6 +668,27 @@ def alerts_ingest(c, b, actor="job-alerts"):
     out["main"] = sum(1 for r in out["added"] if r["lane"] == "main")
     out["stretch"] = len(out["added"]) - out["main"]
     return out
+
+
+def lookup(c, q):
+    """Is this role already tracked? An agent asks before it adds anything.
+
+    ?url= and/or ?company= with ?role=. `match` is the tracked role for that posting (the same link at the same
+    company or under the same title, or the same company and title when one side has no link); `same_company`
+    lists every role tracked at that company, because a recruiter reposts one vacancy under new titles."""
+    one = lambda k: (q.get(k) or [""])[0].strip()
+    url, company, role = one("url"), one("company"), one("role") or one("title")
+    jobs = all_jobs(c, light=False)
+    brief = lambda j: {k: j.get(k) for k in ("ref", "company", "role", "status", "location", "comp", "date_applied", "posting_url", "apply_url")}
+    probe = {"company": company, "role": role, "posting_url": url}
+    hit = MD.match_existing(probe, jobs) if (company or role) else ""
+    if not hit and url:
+        # No company or title to compare: the link alone decides.
+        nu = MD._norm_url(url)
+        hit = next((j["ref"] for j in jobs if nu in (MD._norm_url(j.get("posting_url")), MD._norm_url(j.get("apply_url")))), "")
+    key = MD._norm_words(company)
+    same = [brief(j) for j in jobs if key and MD._norm_words(j.get("company")) == key]
+    return {"tracked": bool(hit), "match": brief(next(j for j in jobs if j["ref"] == hit)) if hit else None, "same_company": same}
 
 
 # ---- roles as Markdown files (see markdown.py) ----
@@ -1214,6 +1236,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ref": ref, "contacts": contacts_for(c, ref), "contacts_live": crustdata_live_available()})
         if p == "/api/stats":
             return self.send(200, stats(c))
+        if p == "/api/lookup":
+            return self.send(200, lookup(c, q))
         if p == "/api/profile":
             return self.send(200, profile_out(c))
         if p == "/api/progress":

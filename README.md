@@ -49,6 +49,24 @@ If you want a robot to fire applications into the void, this is not that. If you
 
 ---
 
+## Skills for your agents
+
+The repo ships the agent side too. `AGENTS.md` is the rulebook an agent reads first: the API, how to write a role, and what it must never do. `.agents/skills/` (also linked as `.claude/skills/`) holds one skill per job, so an agent started in this folder (Claude Code, Codex and others that read these folders) picks them up by itself.
+
+| Skill | What it does |
+|---|---|
+| `job-link-to-tracker` | Reads one job link, checks it is new, scores it against your profile, adds it |
+| `job-email-tracker` | Reads recent job mail: receipts, replies, rejections and interview requests update their roles, and alert digests become new ones |
+| `job-boards-to-tracker` | Sweeps Welcome to the Jungle, Wellfound, Cord, Haystack and the Hacker News hiring thread |
+| `indeed-jobs-to-tracker` | Searches Indeed, reads the adverts that could fit, adds the worthwhile ones |
+| `linkedin-top-applicant-tracker` | Reviews LinkedIn's Top Applicant collection |
+| `job-pick-and-prepare` | Picks the strongest role in your queue and fills its form up to the review page |
+| `linkedin-easy-apply-prepare` | Finds a fresh Easy Apply role and fills it up to the review page |
+
+They drive the browser you are signed in to, read your rules and confirmed answers before writing a word (`GET /api/profile`), and ask the app whether a role is already tracked before adding it (`GET /api/lookup`). The two that fill forms stop on the review page. You read it, and you click submit. `docs/ats-notes.md` collects what has been learned about individual sites, and the skills keep it up to date.
+
+---
+
 ## Harvest like it matters
 
 A job search is a pipeline. If you only apply to whatever is still in your tabs, you are leaving warm paths and new postings on the floor. The harvest is the job. The apply session is the payoff.

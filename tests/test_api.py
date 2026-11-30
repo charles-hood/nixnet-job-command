@@ -512,6 +512,19 @@ We build platforms.
         self.assertTrue(other.exists())                                                 # a file the app did not write is left alone
         self.assertEqual(self._send("POST", "/api/export/markdown", {})[1]["written"], 0)
 
+    def test_lookup_says_whether_a_role_is_tracked(self):
+        from urllib.parse import urlencode
+        look = lambda **kw: self.get("/api/lookup?" + urlencode(kw))[1]
+        j = self._send("POST", "/api/jobs", {"company": "Lookup Labs", "role": "Staff Engineer", "source": "test",
+                                             "posting_url": "https://uk.indeed.com/viewjob?jk=look1"})[1]
+        self.assertEqual(look(url="https://uk.indeed.com/viewjob?jk=look1&from=serp")["match"]["ref"], j["ref"])     # by link alone
+        self.assertFalse(look(url="https://uk.indeed.com/viewjob?jk=other")["tracked"])                              # another posting
+        got = look(company="lookup labs", role="Principal Engineer", url="https://jobs.example.com/ll/9")
+        self.assertFalse(got["tracked"])
+        self.assertEqual([x["ref"] for x in got["same_company"]], [j["ref"]])                                        # but the company is known
+        self.assertEqual(got["same_company"][0]["status"], "To apply")
+        self.assertEqual(look(company="Nobody Inc", role="X"), {"tracked": False, "match": None, "same_company": []})
+
     # ---- job-alert intake ----
     ALERT = """Your job alert for Solutions Engineer in United States
 Forward Deployed Engineer

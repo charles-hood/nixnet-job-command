@@ -164,6 +164,13 @@ const API_ROWS: [React.ReactNode, React.ReactNode][] = [
   ],
   [<C key="c">POST /api/jobs/J-001/custom-answers</C>, <>Generate or regenerate custom answers for one job (<C>{'{"force":true}'}</C>)</>],
   [<C key="c">POST /api/custom-answers/generate</C>, "Generate custom answers for every non-closed job that is missing them"],
+  [
+    <C key="c">GET /api/lookup?url=…&amp;company=…&amp;role=…</C>,
+    <>
+      Is this role already tracked? <C>match</C> is the tracked role for that posting, and <C>same_company</C> lists every
+      role at that company. Ask before adding
+    </>,
+  ],
   [<C key="c">GET /api/duplicates</C>, <>Audit near-duplicate jobs (add <C>?later=1</C> for Applied-or-later only)</>],
   [<C key="c">GET|POST /api/feedback</C>, "Feedback"],
   [

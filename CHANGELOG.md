@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Agent skills ship with the repo. A root `AGENTS.md` gives an agent the rules (use only what the profile supports, never submit, never accept consent, never message anyone), the API and how to write a role. `.agents/skills/`, linked as `.claude/skills/`, holds seven skills: `job-link-to-tracker`, `job-email-tracker`, `job-boards-to-tracker`, `indeed-jobs-to-tracker`, `linkedin-top-applicant-tracker`, `job-pick-and-prepare` and `linkedin-easy-apply-prepare`. The two that fill forms stop on the review page
+- `docs/ats-notes.md`: dated notes on how individual job sites and application forms behave (Ashby, Dover, LinkedIn, Indeed, Wellfound, Cord, Haystack and others)
+- `GET /api/lookup?url=&company=&role=` answers "is this role already tracked?": `match` is the tracked role for that posting and `same_company` lists every role at that company. A link's query is kept where it names the posting (`viewjob?jk=…`, `item?id=…`) and tracking parameters are ignored
+- `GET /api/profile` includes `default_resume`
+
 - Roles as Markdown files. The database stays the store; each role can be written as one `.md` file (YAML frontmatter for the fields, then Summary, Requirements, Gaps, Application notes, Activity, Interview notes and Original job description) and read back
 - `POST /api/export/markdown` writes one file per role, in a folder per status, into `markdown_dir` (config or `NJC_MARKDOWN_DIR`; default `data/markdown`). A request cannot name a path. Files the app wrote before and no longer needs are removed; any other file in the folder is left alone. `GET /api/export.md?ref=<ref>` returns one role, and without `ref` every role in one download
 - `POST /api/import/markdown {"files":[{"name","text"}], "dry_run", "overwrite"}` reads one role per file. It needs only a company and a title, and also reads a hand-kept tracker: lowercase statuses (`interested`, `applied`, `recruiter-screen`, `no-response` and so on, or the folder name), `salary_min`/`salary_max`/`salary_currency`, `job_url`, `interest` out of 10, `tags`, and dated lines under Activity. A file matching a tracked role (its `ref`, the same file name, the same posting, or the same company and title) updates it with the rules of `/api/import`; the rest are added. A section with no field of its own is kept in the notes
