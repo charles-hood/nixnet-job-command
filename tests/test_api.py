@@ -512,6 +512,24 @@ We build platforms.
         self.assertTrue(other.exists())                                                 # a file the app did not write is left alone
         self.assertEqual(self._send("POST", "/api/export/markdown", {})[1]["written"], 0)
 
+    def test_skills_are_listed_for_the_ui(self):
+        SK = __import__("skills")
+        self.assertEqual(SK.split_description("Adds a link. Use when asked to track one. Do not use for applying."),
+                         ("Adds a link.", "Use when asked to track one. Do not use for applying."))
+        self.assertEqual(SK.split_description("Reads mail."), ("Reads mail.", ""))
+        self.assertEqual([SK.kind(n) for n in ("indeed-jobs-to-tracker", "job-email-tracker", "job-pick-and-prepare", "porch-mail")],
+                         ["find", "find", "prepare", "tool"])
+        self.assertEqual(SK.list_skills("/nonexistent/folder"), [])
+        status, out = self.get("/api/skills")
+        self.assertEqual(status, 200)
+        by = {s["name"]: s for s in out["skills"]}
+        self.assertIn("job-link-to-tracker", by)
+        self.assertEqual(by["job-pick-and-prepare"]["kind"], "prepare")
+        for s in out["skills"]:                                   # every shipped skill says what it does and when to use it
+            self.assertTrue(s["summary"] and s["when"], s["name"])
+            self.assertEqual(s["path"], ".agents/skills/%s/SKILL.md" % s["name"])
+        self.assertEqual([s["kind"] for s in out["skills"]], sorted((s["kind"] for s in out["skills"]), key=["find", "prepare", "tool"].index))
+
     def test_lookup_says_whether_a_role_is_tracked(self):
         from urllib.parse import urlencode
         look = lambda **kw: self.get("/api/lookup?" + urlencode(kw))[1]

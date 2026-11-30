@@ -162,6 +162,19 @@ export interface ProfileInfo {
   example_profile: boolean
 }
 
+// GET /api/skills
+export interface Skill {
+  name: string
+  summary: string
+  when: string
+  kind: "find" | "prepare" | "tool"
+  path: string
+}
+export interface SkillsInfo {
+  skills: Skill[]
+  dir: string
+}
+
 // GET /api/answers
 export interface LibraryAnswer {
   id: string

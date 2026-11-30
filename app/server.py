@@ -13,6 +13,7 @@ import queue_order as QO
 import company_policy as CP
 import profile_rules as PR
 import markdown as MD
+import skills as SK
 from config import CFG, VERSION
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
@@ -1246,6 +1247,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, lookup(c, q))
         if p == "/api/profile":
             return self.send(200, profile_out(c))
+        if p == "/api/skills":
+            return self.send(200, {"skills": SK.list_skills(CFG.repo_dir), "dir": SK.SKILLS_DIR.replace(os.sep, "/")})
         if p == "/api/progress":
             return self.send(200, progress(c))
         if p == "/api/company-policy":

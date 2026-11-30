@@ -69,6 +69,8 @@ The repo ships the agent side too. `AGENTS.md` is the rulebook an agent reads fi
 | `job-pick-and-prepare` | Picks the strongest role in your queue and fills its form up to the review page |
 | `linkedin-easy-apply-prepare` | Finds a fresh Easy Apply role and fills it up to the review page |
 
+**[docs/skills.md](docs/skills.md) says how to set them up and what to type for each one**, and the app lists them under Settings → Agent skills, with a button to copy each command.
+
 They drive the browser you are signed in to, read your rules and confirmed answers before writing a word (`GET /api/profile`), and ask the app whether a role is already tracked before adding it (`GET /api/lookup`). The two that fill forms stop on the review page. You read it, and you click submit. `docs/ats-notes.md` collects what has been learned about individual sites, and the skills keep it up to date.
 
 ---
