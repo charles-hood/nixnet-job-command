@@ -175,6 +175,18 @@ class ApiTests(unittest.TestCase):
             self._send("PATCH", "/api/jobs/J-002", {"date_applied": before.get("date_applied") or ""})
 
 
+    def test_stats_report_first_run_setup(self):
+        # The Today page's setup checklist reads this: example profile, example jobs vs. real ones.
+        _, st = self.get("/api/stats")
+        setup = st["setup"]
+        self.assertTrue(setup["example_profile"])
+        self.assertGreater(setup["example_jobs"], 0)
+        before = setup["real_jobs"]
+        code, j = self._send("POST", "/api/jobs", {"company": "Setup Co", "role": "Engineer", "source": "LinkedIn"})
+        self.assertEqual(code, 201)
+        _, st = self.get("/api/stats")
+        self.assertEqual(st["setup"]["real_jobs"], before + 1)
+
     def test_seed_can_be_turned_off(self):
         import config
         os.environ["NJC_SEED"] = "none"
@@ -439,6 +451,111 @@ Manage your daily job alert > <https://www.dice.com/dashboard/alerts>
         self.assertIn("Host", data["error"])
         status, _ = self._raw("GET", "/api/health", headers={"Host": "localhost:%d" % self.port})
         self.assertEqual(status, 200)
+
+    def test_dev_origins_only_accept_loopback(self):
+        import config
+        os.environ["NJC_DEV_ORIGINS"] = "http://localhost:3000/, https://evil.example, http://127.0.0.1:5173, http://localhost:3000/x"
+        try:
+            got = config.Config().dev_origins
+        finally:
+            del os.environ["NJC_DEV_ORIGINS"]
+        self.assertEqual(got, ["http://localhost:3000", "http://127.0.0.1:5173"])
+
+    def test_static_overlay_can_come_from_the_environment(self):
+        import config
+        os.environ["NJC_STATIC_OVERLAY"] = "/tmp/njc-web-out"
+        try:
+            self.assertEqual(config.Config().static_overlay, "/tmp/njc-web-out")
+        finally:
+            del os.environ["NJC_STATIC_OVERLAY"]
+
+    def test_dev_origin_may_write_only_when_configured(self):
+        cfg = self.server_mod.CFG
+        body = b'{"kind":"idea","text":"from dev server"}'
+        hdr = {"Content-Type": "application/json", "Origin": "http://localhost:3000"}
+        self.assertEqual(self._raw("POST", "/api/feedback", body, hdr)[0], 403)
+        saved = cfg.dev_origins
+        cfg.dev_origins = ["http://localhost:3000"]
+        try:
+            self.assertEqual(self._raw("POST", "/api/feedback", body, hdr)[0], 201)
+            self.assertEqual(self._raw("POST", "/api/feedback", body, dict(hdr, Origin="http://localhost:3001"))[0], 403)
+        finally:
+            cfg.dev_origins = saved
+
+    def _fetch(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_static_export_pages_resolve_by_path(self):
+        cfg = self.server_mod.CFG
+        with tempfile.TemporaryDirectory() as ov:
+            Path(ov, "queue.html").write_text("<p>queue page {{app_name}}</p>")
+            Path(ov, "jobs").mkdir()
+            Path(ov, "jobs", "index.html").write_text("<p>jobs page</p>")
+            Path(ov, "app.js").write_text("// overlay js")   # any file the build does not have
+            Path(ov, "queue").mkdir(exist_ok=True)
+            Path(ov, "queue", "__next._tree.txt").write_text("rsc")
+            saved = cfg.static_overlay
+            cfg.static_overlay = ov
+            try:
+                self.assertEqual(self._fetch("/queue"), (200, b"<p>queue page NixNet Job Command</p>"))
+                self.assertEqual(self._fetch("/queue/?x=1")[1], b"<p>queue page NixNet Job Command</p>")
+                self.assertEqual(self._fetch("/jobs")[1], b"<p>jobs page</p>")
+                self.assertEqual(self._fetch("/app.js")[1], b"// overlay js")      # overlay shadows the app folder
+                with urllib.request.urlopen(self.base + "/queue/__next._tree.txt", timeout=5) as r:   # router payloads
+                    self.assertEqual((r.read(), r.headers["Content-Type"]), (b"rsc", "text/plain; charset=utf-8"))
+                Path(ov, "404.html").write_text("<p>not found</p>")
+                self.assertEqual(self._fetch("/nope"), (404, b"<p>not found</p>"))  # overlay 404 page wins
+                status, body = self._fetch("/../../config.toml")                    # no escape from the folder
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"port", body)
+                self.assertEqual(self._fetch("/")[0], 200)                          # index still served
+            finally:
+                cfg.static_overlay = saved
+
+    def test_static_folder_without_404_page_falls_back_to_index(self):
+        # A single-page build (no 404.html) gets index.html for unknown paths, as the original UI did.
+        mod, cfg = self.server_mod, self.server_mod.CFG
+        with tempfile.TemporaryDirectory() as st:
+            Path(st, "index.html").write_text("<p>shell {{app_name}}</p>")
+            saved = (mod.STATIC, cfg.static_overlay)
+            mod.STATIC, cfg.static_overlay = os.path.realpath(st), ""
+            try:
+                self.assertEqual(self._fetch("/nope"), (200, b"<p>shell NixNet Job Command</p>"))
+            finally:
+                mod.STATIC, cfg.static_overlay = saved
+
+    def test_built_front_end_is_served(self):
+        # app/static is the committed Next.js export (make web-build).
+        for page in ("/", "/queue", "/stretch", "/jobs", "/job", "/answers", "/progress", "/limits", "/data"):
+            status, body = self._fetch(page)
+            self.assertEqual(status, 200, page)
+            self.assertIn(b"<title>NixNet Job Command</title>", body, page)
+        status, body = self._fetch("/no-such-page")
+        self.assertEqual(status, 404)
+        self.assertIn(b"Page not found", body)
+        for asset in ("/logo.svg", "/favicon.svg", "/manifest.webmanifest"):
+            self.assertEqual(self._fetch(asset)[0], 200, asset)
+
+    def test_ui_version_matches_server_version(self):
+        # The UI's build id is its package.json version; keep it in step with VERSION in app/config.py.
+        import config
+        pkg = json.loads((REPO / "web" / "package.json").read_text())
+        self.assertEqual(pkg["version"], config.VERSION)
+
+    def test_hashed_assets_are_cached_and_pages_are_not(self):
+        chunks = Path(self.server_mod.STATIC, "_next", "static", "chunks")
+        js = next(p for p in sorted(chunks.iterdir()) if p.suffix == ".js")
+        with urllib.request.urlopen(self.base + "/_next/static/chunks/" + js.name, timeout=5) as r:
+            self.assertIn("immutable", r.headers["Cache-Control"])
+            self.assertEqual(r.headers["Content-Type"], "application/javascript; charset=utf-8")
+        for path in ("/", "/api/health"):
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                self.assertEqual(r.headers["Cache-Control"], "no-store", path)
 
     def test_unsafe_refs_and_answer_ids_are_rejected(self):
         bad = 'x"><img src=x onerror=alert(1)>'

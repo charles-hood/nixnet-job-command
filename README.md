@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.8-7ff9bc?style=flat-square&labelColor=070707" alt="0.3.8">
+  <img src="https://img.shields.io/badge/version-0.5.0-7ff9bc?style=flat-square&labelColor=070707" alt="0.5.0">
   <img src="https://img.shields.io/badge/python-3.9%2B-0c9793?style=flat-square&labelColor=070707" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/deps-stdlib%20only-17a07e?style=flat-square&labelColor=070707" alt="stdlib only">
   <img src="https://img.shields.io/badge/license-MIT-52ca9a?style=flat-square&labelColor=070707" alt="MIT">
@@ -30,7 +30,7 @@ NixNet Job Command is a **scaffold**, not a bot that applies for you. You bring 
 
 It is a local Python and SQLite web app. No cloud account, no telemetry, no pip dependencies to run it. Default bind is `127.0.0.1:8742`.
 
-![Dashboard](docs/screenshots/dashboard.png)
+![Today](docs/screenshots/dashboard.png)
 
 ---
 
@@ -176,7 +176,9 @@ Company limits and skips live in the same system. If a company caps you at three
 
 ## What you get
 
-- **Apply queue** with search, keyboard, and a next-up flow
+- **Today page** with a next-up card, streak, and a first-run setup checklist
+- **Apply queue** with search, keyboard (`o` open, `c` copy next answer, `a` applied), and a next-up flow
+- **Keyboard and paste first**: `1`–`6` switch tabs, `⌘K` opens a command bar, and pasting a job link anywhere adds the role
 - **Stretch** for roles you still want that are not a top fit
 - **Custom answers** per JD, copy buttons, in-place edit
 - **Gmail receipts** matched back to the job (the app does not send mail)
@@ -209,6 +211,8 @@ The first boot loads a fictional seed (Acme Cloud, Globex AI, and friends) so th
 make test           # boots a temp database, hits /api/health, /api/jobs, /api/progress
 ```
 
+**Working on the UI.** The web UI is a Next.js app in `web/` (TypeScript, Tailwind, shadcn/ui). It is built as static files into `app/static/`, which is committed, so `make run` needs only Python. Node is for people changing the UI: `make web-install` once, then `make dev-api` and `make web-dev` side by side for hot reload, and `make web-build` before you commit. See [web/README.md](web/README.md).
+
 Optional install units, with `__INSTALL_DIR__` placeholders:
 
 - `contrib/nixnet-job-command.service` for a systemd user service
@@ -220,12 +224,14 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `seed_path = "none"` to never seed |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
 | `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |
 
-Environment variables (`NJC_PORT`, `NJC_BIND`, `NJC_DATA`, `NJC_PROFILE`, and the older `JCC_*` aliases) override the file. The server refuses to bind `0.0.0.0` unless you set `NJC_ALLOW_PUBLIC_BIND=1`.
+**Branding.** `logo` and `favicon` take any URL path, and `static_overlay` names a folder whose files are served in place of the built-in ones, which is the easy way to ship your own `logo.svg` or `favicon.svg`. Since 0.4.0 the UI is a compiled build, so overlaying its scripts or styles no longer works; change `web/` and rebuild instead.
+
+Environment variables (`NJC_PORT`, `NJC_BIND`, `NJC_DATA`, `NJC_PROFILE`, `NJC_STATIC_OVERLAY`, and the older `JCC_*` aliases) override the file. The server refuses to bind `0.0.0.0` unless you set `NJC_ALLOW_PUBLIC_BIND=1`.
 
 **Keeping the database off a network share.** SQLite and NFS do not mix. If the code lives on a share, point `data_dir` at a local folder. `db_file` lets you keep an existing database name, and a database that still has the older `fred_decides` answers column keeps working (the app reads both names), so you can switch code without migrating data and roll back by pointing launchd or systemd at the old folder.
 
@@ -251,7 +257,7 @@ The hexagon and wordmark in `brand/` are the official nixfred marks, copied unmo
 
 ## Status
 
-v0.3.8. Python 3.9+ and the standard library only. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
+v0.5.0. Python 3.9+ and the standard library only to run it; the UI ships prebuilt. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The screenshots above use the fictional example seed, not real people or companies.
 
 ## License
 

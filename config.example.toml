@@ -14,6 +14,8 @@ bind = "127.0.0.1"
 # Host names the browser may use besides localhost and the bind addresses, for example a
 # tailnet name. Requests with any other Host header get 403 (this blocks DNS rebinding).
 # allowed_hosts = ["mybox.tailnet-name.ts.net"]
+# Frontend dev server origins that may write through a proxy (loopback only). Leave unset in normal use.
+# dev_origins = ["http://localhost:3000"]
 # data_dir = "./data"   # keep this on a LOCAL disk, not a network share
 # db_file = "njc.db"     # keep an existing name, for example "jcc.db"
 # profile_path = "./profile.json"

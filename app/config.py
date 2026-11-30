@@ -16,8 +16,9 @@ import json
 import os
 import sys
 import datetime
+from urllib.parse import urlparse
 
-VERSION = "0.3.8"
+VERSION = "0.5.0"
 APP_NAME_DEFAULT = "NixNet Job Command"
 BRAND_DEFAULT = "nixfred"
 
@@ -209,7 +210,7 @@ class Config:
         self.logo = g("logo") or self.profile.get("logo") or "/logo.svg"
         self.favicon = g("favicon") or self.profile.get("favicon") or "/favicon.svg"
         # Optional folder whose files shadow app/static (logo, favicon, ...).
-        ov = g("static_overlay") or self.profile.get("static_overlay") or ""
+        ov = os.environ.get("NJC_STATIC_OVERLAY") or g("static_overlay") or self.profile.get("static_overlay") or ""
         self.static_overlay = os.path.expanduser(ov) if ov else ""
         self.default_resume = g("default_resume") or self.profile.get("default_resume") or "resume.pdf"
         self.resume_note = (
@@ -301,6 +302,16 @@ class Config:
             or os.environ.get("JCC_ALLOWED_HOSTS")
             or g("allowed_hosts")
         )]
+        # Extra browser origins allowed to write, for a frontend dev server (e.g. http://localhost:3000) that proxies
+        # /api here. Loopback origins only: anything else would reopen cross-site writes, so it is dropped.
+        self.dev_origins = []
+        for o in _as_list(os.environ.get("NJC_DEV_ORIGINS") or g("dev_origins")):
+            o = str(o).strip().rstrip("/").lower()
+            u = urlparse(o)
+            if u.scheme in ("http", "https") and u.hostname in ("localhost", "127.0.0.1", "::1") and u.path == "":
+                self.dev_origins.append(o)
+            elif o:
+                sys.stderr.write("ignoring dev_origins entry %r: only http(s) loopback origins are allowed\n" % o)
 
         start = (
             os.environ.get("NJC_PROGRESS_START")
