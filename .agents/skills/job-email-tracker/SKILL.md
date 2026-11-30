@@ -17,7 +17,7 @@ Read the repository's `AGENTS.md` ("Job-search work") and call `GET /api/profile
 
 Use the first of these that works, and say in the report which one you used:
 
-1. **Porch Mail.** If `porch whoami --json` answers, use Porch through its `porch-mail` skill (`porch skill install` puts it where agents find it). Read that skill before the first command. A token with the `read` scope is enough for this skill.
+1. **Porch Mail.** If `porch whoami --json` answers, use Porch through the `porch-mail` skill in this repository (`.agents/skills/porch-mail/SKILL.md`). Read that skill before the first command. A token with the `read` scope is enough for this skill.
 2. **Another connected mail tool**, such as a Gmail connector.
 3. Neither: stop and tell the user what to connect. Do not ask for a password.
 

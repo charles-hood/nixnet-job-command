@@ -65,6 +65,7 @@ The repo ships the agent side too. `AGENTS.md` is the rulebook an agent reads fi
 | `haystack-jobs-to-tracker` | Reads Haystack's feed and inbox |
 | `hn-hiring-to-tracker` | Reads the Hacker News "Who is hiring?" thread |
 | `job-boards-to-tracker` | Runs the board skills above as one sweep, with one combined report |
+| `porch-mail` | Porch Mail's own guide for agents: read, search and organise mail and write drafts from the command line. It cannot send |
 | `job-pick-and-prepare` | Picks the strongest role in your queue and fills its form up to the review page |
 | `linkedin-easy-apply-prepare` | Finds a fresh Easy Apply role and fills it up to the review page |
 
