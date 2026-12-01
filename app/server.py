@@ -11,6 +11,9 @@ import duplicates as DUP
 import alerts as AL
 import queue_order as QO
 import company_policy as CP
+import profile_rules as PR
+import markdown as MD
+import skills as SK
 from config import CFG, VERSION
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
@@ -25,6 +28,11 @@ PORT = CFG.port
 BIND = list(CFG.bind)
 PROGRESS_START = CFG.progress_start  # may be None until first boot
 
+def configure_alerts():
+    """Load the [alerts] title rules. A bad rule is reported here, at startup, and never breaks an ingest."""
+    for problem in AL.configure(CFG.alerts):
+        sys.stderr.write("config: %s. That setting is ignored; a built-in rule of the same name still applies.\n" % problem)
+
 def apply_runtime():
     """Reload config (used by tests that set env after import)."""
     global ROOT, DATA, STATIC, SHOTS, DB, SEED, PORT, BIND, PROGRESS_START
@@ -38,8 +46,14 @@ def apply_runtime():
     PORT = CFG.port
     BIND = list(CFG.bind)
     PROGRESS_START = CFG.progress_start
+    configure_alerts()
 
-STATUSES = ["To apply", "Applied", "Next steps", "Interview scheduled", "Offer", "Rejected", "Closed", "Withdrawn"]
+# On hold: a saved role with a blocker (hold_reason); it is out of the apply queue but not closed.
+# Recruiter screen: the first call after applying. No response: applied and never heard back.
+STATUSES = ["To apply", "On hold", "Applied", "Recruiter screen", "Next steps", "Interview scheduled", "Offer",
+            "No response", "Rejected", "Closed", "Withdrawn"]
+# Past the application and still alive.
+MOVING = ("Recruiter screen", "Next steps", "Interview scheduled", "Offer")
 # Refs and answer ids end up in URLs, HTML attributes and CSS selectors, so keep them to a safe alphabet.
 REF_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 ANSWER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -259,6 +273,8 @@ def init():
     CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, text TEXT, ref TEXT);
     CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
     CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+    CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT, date TEXT, text TEXT, actor TEXT, ts TEXT);
+    CREATE INDEX IF NOT EXISTS activity_ref ON activity(ref);
     CREATE TABLE IF NOT EXISTS alert_seen(email_id TEXT PRIMARY KEY, ts TEXT, found INTEGER DEFAULT 0, added INTEGER DEFAULT 0);
     """)
     ensure_contacts_table(c)
@@ -282,6 +298,7 @@ def init():
             c.execute("INSERT INTO meta(k,v) VALUES('seed_version',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (seed.get("generated_at"),))
             c.commit()
             sys.stderr.write("%s seed %s imported: %s\n" % (now(), seed.get("generated_at"), res))
+    sweep_no_response(c)
     c.close()
 
 
@@ -343,6 +360,9 @@ def seed_import(c, seed, actor="import", overwrite=False):
             refs = [r[0] for r in c.execute("SELECT ref FROM jobs").fetchall()]
             ref = "J-%03d" % (max([int(r[2:]) for r in refs if r[2:].isdigit()] + [200]) + 1)
             j["ref"] = ref
+        log = j.pop("activity", None)
+        for k in ("history", "screenshots") + tuple(DERIVED_FIELDS):
+            j.pop(k, None)   # computed on read; an export that is imported back must not store them
         row = c.execute("SELECT data FROM jobs WHERE ref=?", (ref,)).fetchone()
         if not row:
             j.setdefault("status", "To apply")
@@ -378,6 +398,9 @@ def seed_import(c, seed, actor="import", overwrite=False):
                 cur["updated_at"] = now()
                 c.execute("UPDATE jobs SET data=?, status=?, updated_at=? WHERE ref=?", (json.dumps(cur), cur.get("status"), cur["updated_at"], ref))
                 updated += 1
+        for e in log if isinstance(log, list) else []:
+            if isinstance(e, dict):
+                add_activity(c, ref, e.get("text"), e.get("date"), e.get("actor") or actor, skip_same=True)
     for j in seed.get("jobs", []):
         ref = j.get("ref") if isinstance(j, dict) else None
         if valid_ref(ref):
@@ -427,6 +450,7 @@ def job_out(c, ref, full=True):
         CP.annotate_jobs([d], CP.company_policy(c, all_jobs(c)))
         d["screenshots"] = [dict(r) for r in c.execute("SELECT id,filename,caption,ts FROM shots WHERE ref=? ORDER BY ts", (ref,))]
         d["history"] = [dict(r) for r in c.execute("SELECT ts,field,old,new,actor FROM history WHERE ref=? ORDER BY id DESC LIMIT 200", (ref,))]
+        d["activity"] = activity_for(c, ref)
         d["who_contacts"] = contacts_for(c, ref)
         d["contacts_live"] = crustdata_live_available()
     return d
@@ -447,12 +471,68 @@ def is_starred(d):
 # a whole job (or a partial one) cannot overwrite or wipe them. Company pause comes from the skip list and
 # apply limits (/api/company-skips, /api/company-limits), not from the job.
 DERIVED_FIELDS = frozenset(("company_paused", "pause_until", "pause_reason", "search", "n_answers", "n_custom",
-                            "n_questions", "who_contacts", "contacts_live"))
+                            "n_questions", "who_contacts", "contacts_live", "activity"))
+
+# ---- activity log: dated free-text notes on a role ("recruiter called", "sent the take-home") ----
+# The history table records which field changed. This is what happened, in the user's or an agent's words.
+# Entries are added, never edited or deleted, like the rest of the record.
+
+def activity_for(c, ref):
+    return [dict(r) for r in c.execute("SELECT id,date,text,actor,ts FROM activity WHERE ref=? ORDER BY date DESC, id DESC", (ref,))]
+
+def add_activity(c, ref, text, date=None, actor="web", skip_same=False):
+    """Add one entry. date is YYYY-MM-DD (today when missing or unreadable). Returns the row id, or None."""
+    text = str(text or "").strip()[:4000]
+    if not text:
+        return None
+    d = parse_iso_date(date) or today_et()
+    if skip_same and c.execute("SELECT 1 FROM activity WHERE ref=? AND date=? AND text=?", (ref, d.isoformat(), text)).fetchone():
+        return None
+    cur = c.execute("INSERT INTO activity(ref,date,text,actor,ts) VALUES(?,?,?,?,?)", (ref, d.isoformat(), text, actor, now()))
+    return cur.lastrowid
+
+def last_heard(c, j):
+    """The latest day something happened on an applied role: the application or an activity entry."""
+    days = [parse_iso_date(j.get("date_applied"))]
+    row = c.execute("SELECT max(date) FROM activity WHERE ref=?", (j.get("ref"),)).fetchone()
+    days.append(parse_iso_date(row[0]) if row and row[0] else None)
+    days = [d for d in days if d]
+    return max(days) if days else None
+
+def sweep_no_response(c, force=False):
+    """Move Applied roles to No response after no_response_days without activity. Off when the setting is 0.
+
+    Runs at most once a day. A role with a follow-up date still ahead is left alone: you are waiting on purpose.
+    Nothing is closed: set the status back to Applied (or anything else) if they do reply."""
+    days = CFG.no_response_days
+    if not days or days <= 0:
+        return []
+    today = today_et()
+    row = c.execute("SELECT v FROM meta WHERE k='no_response_swept'").fetchone()
+    if row and row["v"] == today.isoformat() and not force:
+        return []
+    moved = []
+    for r in c.execute("SELECT data FROM jobs WHERE status='Applied'").fetchall():
+        j = json.loads(r["data"])
+        fu = parse_iso_date(j.get("follow_up"))
+        if fu and fu >= today:
+            continue
+        heard = last_heard(c, j)
+        if not heard or (today - heard).days < days:
+            continue
+        add_activity(c, j["ref"], "No reply in %d days. Moved to No response." % (today - heard).days, today.isoformat(), "auto")
+        patch_job(c, j["ref"], {"status": "No response"}, actor="auto")
+        moved.append(j["ref"])
+    c.execute("INSERT INTO meta(k,v) VALUES('no_response_swept',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (today.isoformat(),))
+    c.commit()
+    return moved
+
 
 def search_blob(d):
     parts = [d.get("ref"), d.get("company"), d.get("role"), d.get("location"),
              d.get("status"), d.get("remote"), d.get("jd") or "",
              d.get("stretch_reason") or "", "stretch" if is_stretch(d) else "",
+             d.get("hold_reason") or "", d.get("next_action") or "",
              "hot" if is_hot(d) else "", "starred" if is_starred(d) else "", d.get("due_at") or "", d.get("due_label") or ""]
     return " ".join(p for p in parts if p)
 
@@ -483,6 +563,41 @@ def all_jobs(c, light=True):
     return out
 
 
+# ---- profile rules and confirmed facts (see profile_rules.py) ----
+
+def _setting(c, key, default=None):
+    row = c.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
+    if not row:
+        return default
+    try:
+        return json.loads(row["v"])
+    except Exception:
+        return default
+
+def _set_setting(c, key, value):
+    c.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, json.dumps(value)))
+
+def profile_rules(c):
+    return PR.rules_from(CFG.profile, _setting(c, PR.RULES_KEY, []))
+
+def profile_facts(c):
+    return PR.facts_from(CFG.profile, _setting(c, PR.FACTS_KEY, []))
+
+def profile_out(c):
+    """What a person or an agent needs before writing anything for an application: the profile, the rules for
+    what may be said, and the short answers already confirmed."""
+    prof = {k: v for k, v in (CFG.profile or {}).items() if k not in ("rules", "facts")}
+    prof.setdefault("default_resume", CFG.default_resume)
+    return {"profile": prof, "rules": profile_rules(c), "facts": profile_facts(c),
+            "example_profile": os.path.basename(CFG.profile_path or "") == "profile.example.json",
+            "read_me": "Use only what is here or what the candidate tells you. Follow every rule. When a form asks "
+                       "something that is not in facts, ask the candidate, then save the answer with POST /api/profile/facts."}
+
+def generate_answers(c, d):
+    """Custom answers for a job, with any that break a profile rule flagged for review."""
+    return PR.flag_answers(CA.generate(d), profile_rules(c))
+
+
 def ensure_custom_answers(c, ref, force=False, actor="app"):
     """Generate paste-ready custom answers if missing (or when force=True). Never deletes the job."""
     row = c.execute("SELECT data FROM jobs WHERE ref=?", (ref,)).fetchone()
@@ -493,7 +608,7 @@ def ensure_custom_answers(c, ref, force=False, actor="app"):
         return d
     if d.get("custom_answers") and not force:
         return d
-    items = CA.generate(d)
+    items = generate_answers(c, d)
     d["custom_answers"] = {"items": items, "generated_at": now(), "source": "auto"}
     d["custom_answers_at"] = now()
     d["updated_at"] = now()
@@ -562,6 +677,116 @@ def alerts_ingest(c, b, actor="job-alerts"):
     return out
 
 
+def lookup(c, q):
+    """Is this role already tracked? An agent asks before it adds anything.
+
+    ?url= and/or ?company= with ?role=. `match` is the tracked role for that posting (the same link at the same
+    company or under the same title, or the same company and title when one side has no link); `same_company`
+    lists every role tracked at that company, because a recruiter reposts one vacancy under new titles."""
+    one = lambda k: (q.get(k) or [""])[0].strip()
+    url, company, role = one("url"), one("company"), one("role") or one("title")
+    jobs = all_jobs(c, light=False)
+    brief = lambda j: {k: j.get(k) for k in ("ref", "company", "role", "status", "location", "comp", "date_applied", "posting_url", "apply_url")}
+    probe = {"company": company, "role": role, "posting_url": url}
+    hit = MD.match_existing(probe, jobs) if (company or role) else ""
+    if not hit and url:
+        # No company or title to compare: the link alone decides.
+        nu = MD._norm_url(url)
+        hit = next((j["ref"] for j in jobs if nu in (MD._norm_url(j.get("posting_url")), MD._norm_url(j.get("apply_url")))), "")
+    key = MD._norm_words(company)
+    same = [brief(j) for j in jobs if key and MD._norm_words(j.get("company")) == key]
+    return {"tracked": bool(hit), "match": brief(next(j for j in jobs if j["ref"] == hit)) if hit else None, "same_company": same}
+
+
+# ---- roles as Markdown files (see markdown.py) ----
+MD_MANIFEST = ".njc-export.json"
+
+def markdown_files(c):
+    """{relative file name: text} for every role."""
+    return {MD.file_name(j): MD.job_to_md(j) for j in (job_out(c, r["ref"]) for r in c.execute("SELECT ref FROM jobs ORDER BY ref").fetchall())}
+
+def markdown_export(c):
+    """Write one file per role under the configured folder. Files this app wrote before and no longer needs
+    (a role that changed status, so changed folder) are removed. Nothing else in the folder is touched."""
+    root = os.path.abspath(CFG.markdown_dir)
+    os.makedirs(root, exist_ok=True)
+    manifest = os.path.join(root, MD_MANIFEST)
+    try:
+        with open(manifest, encoding="utf-8") as f:
+            before = set(json.load(f).get("files") or [])
+    except (OSError, ValueError):
+        before = set()
+    files = markdown_files(c)
+    written = 0
+    for rel, text in files.items():
+        fp = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        try:
+            with open(fp, encoding="utf-8") as f:
+                if f.read() == text:
+                    continue
+        except OSError:
+            pass
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(text)
+        written += 1
+    removed = 0
+    for rel in before - set(files):
+        fp = os.path.normpath(os.path.join(root, rel))
+        if fp.startswith(root + os.sep) and fp.endswith(".md") and os.path.isfile(fp):
+            os.remove(fp)
+            removed += 1
+    with open(manifest, "w", encoding="utf-8") as f:
+        json.dump({"exported_at": now(), "files": sorted(files)}, f, indent=1)
+    return {"dir": root, "roles": len(files), "written": written, "unchanged": len(files) - written, "removed": removed}
+
+def markdown_import(c, b, actor="import"):
+    """Body: {"files": [{"name", "text"}], "dry_run": bool, "overwrite": bool}. Each file is one role. A file that
+    describes a role already tracked updates it the way /api/import does (your edits are kept unless overwrite);
+    the rest are added. Nothing is deleted."""
+    jobs = all_jobs(c, light=False)
+    plan, skipped, batch = [], [], []
+    for f in b.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        name = str(f.get("name") or "")[:300]
+        if name.replace("\\", "/").rsplit("/", 1)[-1].lower() in ("readme.md", "index.md"):
+            skipped.append({"name": name, "why": "not a role file"})
+            continue
+        j = MD.md_to_job(f.get("text") or "", name)
+        if not j:
+            skipped.append({"name": name, "why": "no company and title found"})
+            continue
+        if j.get("ref") and not valid_ref(j["ref"]):
+            j.pop("ref")
+        hit = MD.match_existing(j, jobs + batch)
+        if hit and hit.startswith("(new "):
+            skipped.append({"name": name, "why": "same role as another file in this import"})
+            continue
+        if hit:
+            j["ref"] = hit
+            cur = next(x for x in jobs if x.get("ref") == hit)
+            if str(cur.get("created_at") or "")[:10] == j.get("created_at"):
+                j.pop("created_at")          # keep the stored time of day
+            j.pop("source_file", None) if cur.get("source_file") else None
+        else:
+            j.pop("ref", None) if not valid_ref(j.get("ref")) else None
+            batch.append(dict(j, ref=j.get("ref") or "(new %d)" % len(batch)))
+        plan.append({"name": name, "ref": j.get("ref") or "", "company": j["company"], "role": j["role"],
+                     "status": j.get("status") or "To apply", "action": "update" if hit else "add", "_job": j})
+    out = {"dry_run": bool(b.get("dry_run")), "files": len(b.get("files") or []), "skipped": skipped,
+           "add": sum(1 for p in plan if p["action"] == "add"), "update": sum(1 for p in plan if p["action"] == "update")}
+    if not out["dry_run"] and plan:
+        res = seed_import(c, {"jobs": [p["_job"] for p in plan]}, actor=actor, overwrite=bool(b.get("overwrite")))
+        out.update({"added": res["added"], "updated": res["updated"]})
+        if res.get("rejected"):
+            out["rejected"] = res["rejected"]
+        for p in plan:
+            p["ref"] = p["_job"].get("ref") or p["ref"]
+    out["roles"] = [{k: v for k, v in p.items() if k != "_job"} for p in plan]
+    return out
+
+
 def patch_job(c, ref, body, actor="web"):
     row = c.execute("SELECT data FROM jobs WHERE ref=?", (ref,)).fetchone()
     if not row:
@@ -569,7 +794,7 @@ def patch_job(c, ref, body, actor="web"):
     d = json.loads(row["data"])
     body = dict(body or {})
     if body.pop("regenerate_custom_answers", False):
-        items = CA.generate(d)
+        items = generate_answers(c, d)
         body["custom_answers"] = {"items": items, "generated_at": now(), "source": "auto"}
         body["custom_answers_at"] = now()
     if body.pop("undo_close", False):
@@ -643,6 +868,7 @@ def ref_inventory(jobs):
 
 
 def stats(c):
+    sweep_no_response(c)
     jobs = all_jobs(c)
     by_status = {s: 0 for s in STATUSES}
     by_source = {}
@@ -665,19 +891,23 @@ def stats(c):
     funnel = [
         ["Tracked", len(jobs)],
         ["Applied", applied_total],
-        ["Next steps+", sum(1 for j in jobs if j.get("status") in ("Next steps", "Interview scheduled", "Offer"))],
+        ["Next steps+", sum(1 for j in jobs if j.get("status") in MOVING)],
         ["Interview", sum(1 for j in jobs if j.get("status") in ("Interview scheduled", "Offer") or j.get("interview_at"))],
         ["Offer", by_status.get("Offer", 0)],
     ]
     upcoming = sorted([{"ref": j["ref"], "company": j.get("company"), "role": j.get("role"), "at": j.get("interview_at")} for j in jobs if j.get("interview_at") and j["interview_at"][:10] >= today], key=lambda x: x["at"])
-    followups = sorted([{"ref": j["ref"], "company": j.get("company"), "role": j.get("role"), "at": j.get("follow_up")} for j in jobs if j.get("follow_up") and j.get("status") not in ("Rejected", "Closed", "Withdrawn")], key=lambda x: x["at"])
+    # A role needs a follow-up when it has a follow-up date or a next action. Dated ones first, soonest first.
+    followups = sorted([{"ref": j["ref"], "company": j.get("company"), "role": j.get("role"), "at": j.get("follow_up") or "",
+                         "next_action": j.get("next_action") or ""}
+                        for j in jobs if (j.get("follow_up") or j.get("next_action")) and j.get("status") not in ("Rejected", "Closed", "Withdrawn")],
+                       key=lambda x: (0 if x["at"] else 1, x["at"]))
     stale = [ {"ref": j["ref"], "company": j.get("company"), "role": j.get("role"), "date_applied": j.get("date_applied")} for j in jobs
               if j.get("status") == "Applied" and j.get("date_applied") and (today_d - datetime.date.fromisoformat(j["date_applied"][:10])).days >= 10 ]
     pol = CP.company_policy(c, jobs, today=today_d)
     queued = pol["queued_to_apply"]
     paused = pol["paused_to_apply"]
     stretch_n = pol.get("stretch_to_apply", 0)
-    next_plus = sum(1 for j in jobs if j.get("status") in ("Next steps", "Interview scheduled", "Offer"))
+    next_plus = sum(1 for j in jobs if j.get("status") in MOVING)
     applied_all_time = sum(1 for j in jobs if j.get("date_applied") or j.get("gmail_receipt_url") or j.get("receipt_url"))
     inv = ref_inventory(jobs)
     census = [
@@ -686,9 +916,12 @@ def stats(c):
         ["Paused (limit / skip)", paused],
         ["Applied (open)", by_status.get("Applied", 0)],
         ["Next steps + interviews", next_plus],
+        ["No response", by_status.get("No response", 0)],
         ["Rejected", by_status.get("Rejected", 0)],
         ["Closed / skipped", by_status.get("Closed", 0)],
     ]
+    if by_status.get("On hold", 0):
+        census.insert(3, ["On hold", by_status.get("On hold", 0)])
     if by_status.get("Withdrawn", 0):
         census.append(["Withdrawn", by_status.get("Withdrawn", 0)])
     census_sum = sum(v for _, v in census)
@@ -720,6 +953,7 @@ def stats(c):
             "default_resume": disp["default_resume"], "resume_note": disp["resume_note"], "timezone_label": disp["timezone_label"],
             "applied_today": per_day.get(today, 0), "goal": goal, "streak": streak, "funnel": funnel,
             "upcoming": upcoming, "followups": followups, "stale": stale, "statuses": STATUSES, "version": VERSION,
+            "no_response_days": CFG.no_response_days,
             "queued_to_apply": queued, "paused_to_apply": paused, "stretch_to_apply": stretch_n,
             "policy_banners": pol["banners"],
             "applied_all_time": applied_all_time,
@@ -857,7 +1091,7 @@ def ics_for(j):
                         "LOCATION:" + esc(j.get("interview_location") or ""), "END:VEVENT", "END:VCALENDAR", ""])
 
 CSV_COLS = ["ref", "queue_rank", "company", "role", "status", "hot", "due_at", "due_label", "stretch", "stretch_reason", "closed_reason", "closed_at", "fit_score", "tier", "source", "referral_date", "comp", "location", "remote",
-            "posted", "apply_url", "posting_url", "date_applied", "gmail_receipt_url", "interview_at", "follow_up", "onepassword_identity",
+            "posted", "apply_url", "posting_url", "date_applied", "gmail_receipt_url", "interview_at", "follow_up", "next_action", "hold_reason", "onepassword_identity",
             "resume_version", "cover_letter", "contacts", "notes"]
 
 class H(BaseHTTPRequestHandler):
@@ -995,6 +1229,12 @@ class H(BaseHTTPRequestHandler):
             if not ics:
                 return self.send(404, {"error": "no interview time set"})
             return self.send(200, ics, "text/calendar; charset=utf-8", {"Content-Disposition": "attachment; filename=%s-interview.ics" % m.group(1)})
+        m = re.match(r"^/api/jobs/([A-Za-z0-9\-]+)/activity$", p)
+        if m:
+            ref = m.group(1)
+            if not c.execute("SELECT 1 FROM jobs WHERE ref=?", (ref,)).fetchone():
+                return self.send(404, {"error": "not found"})
+            return self.send(200, {"ref": ref, "activity": activity_for(c, ref)})
         m = re.match(r"^/api/jobs/([A-Za-z0-9\-]+)/contacts$", p)
         if m:
             ref = m.group(1)
@@ -1003,6 +1243,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ref": ref, "contacts": contacts_for(c, ref), "contacts_live": crustdata_live_available()})
         if p == "/api/stats":
             return self.send(200, stats(c))
+        if p == "/api/lookup":
+            return self.send(200, lookup(c, q))
+        if p == "/api/profile":
+            return self.send(200, profile_out(c))
+        if p == "/api/skills":
+            return self.send(200, {"skills": SK.list_skills(CFG.repo_dir), "dir": SK.SKILLS_DIR.replace(os.sep, "/")})
         if p == "/api/progress":
             return self.send(200, progress(c))
         if p == "/api/company-policy":
@@ -1027,6 +1273,16 @@ class H(BaseHTTPRequestHandler):
             data = {"exported_at": now(), "version": VERSION, "jobs": [job_out(c, j["ref"]) for j in all_jobs(c)],
                     "answers": [answer_row(r) for r in c.execute("SELECT * FROM answers")], "feedback": [dict(r) for r in c.execute("SELECT * FROM feedback")]}
             return self.send(200, json.dumps(data, indent=1), "application/json", {"Content-Disposition": "attachment; filename=nixnet-job-command-%s.json" % datetime.date.today()})
+        if p == "/api/export.md":
+            # One role as Markdown (?ref=J-001), or every role in one download.
+            ref = (q.get("ref") or [""])[0]
+            if ref:
+                j = job_out(c, ref) if valid_ref(ref) else None
+                if not j:
+                    return self.send(404, {"error": "not found"})
+                return self.send(200, MD.job_to_md(j), "text/markdown; charset=utf-8")
+            text = "\n\n".join("<!-- file: %s -->\n%s" % (name, body) for name, body in markdown_files(c).items())
+            return self.send(200, text, "text/markdown; charset=utf-8", {"Content-Disposition": "attachment; filename=nixnet-job-command-%s.md" % datetime.date.today()})
         if p == "/api/export.csv":
             buf = io.StringIO(); w = csv.writer(buf); w.writerow(CSV_COLS)
             for j in all_jobs(c):
@@ -1149,6 +1405,24 @@ class H(BaseHTTPRequestHandler):
             c.execute("INSERT INTO feedback(ts,kind,text,ref) VALUES(?,?,?,?)", (now(), b.get("kind", "idea"), b.get("text", ""), b.get("ref")))
             c.commit()
             return self.send(201, {"ok": True})
+        if p == "/api/profile/check" and method == "POST":
+            # Does this text use a phrase the rules forbid? Agents call this on anything they wrote for a form.
+            hits = PR.check(b.get("text"), profile_rules(c))
+            return self.send(200, {"ok": not hits, "hits": hits})
+        if p == "/api/profile/facts" and method == "POST":
+            fact = dict(b)
+            fact.setdefault("confirmed", today_et().isoformat())
+            _set_setting(c, PR.FACTS_KEY, PR.upsert_fact(_setting(c, PR.FACTS_KEY, []), fact))
+            c.execute("INSERT INTO history(ref,ts,field,old,new,actor) VALUES(?,?,?,?,?,?)", ("", now(), "profile fact", "", str(fact.get("q") or fact.get("question") or "")[:2000], actor))
+            c.commit()
+            return self.send(201, {"facts": profile_facts(c)})
+        if p == "/api/profile/rules" and method == "POST":
+            rule = dict(b)
+            rule.setdefault("added", today_et().isoformat())
+            _set_setting(c, PR.RULES_KEY, PR.add_rule(_setting(c, PR.RULES_KEY, []), rule))
+            c.execute("INSERT INTO history(ref,ts,field,old,new,actor) VALUES(?,?,?,?,?,?)", ("", now(), "profile rule", "", str(rule.get("rule") or "")[:2000], actor))
+            c.commit()
+            return self.send(201, {"rules": profile_rules(c)})
         if p == "/api/settings" and method in ("POST", "PATCH"):
             for k, v in b.items():
                 c.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, json.dumps(v)))
@@ -1156,9 +1430,25 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if p == "/api/alerts/ingest" and method == "POST":
             return self.send(200, alerts_ingest(c, b, actor if actor != "web" else "job-alerts"))
+        if p == "/api/export/markdown" and method == "POST":
+            # Writes into the configured folder only (markdown_dir). A request cannot name a path.
+            return self.send(200, markdown_export(c))
+        if p == "/api/import/markdown" and method == "POST":
+            return self.send(200, markdown_import(c, b, actor=actor))
         if p == "/api/import" and method == "POST":
             # Accepts {"jobs":[...], "answers":[...]} (e.g. a seed refresh or an export). Never deletes.
             return self.send(200, seed_import(c, b, actor=actor, overwrite=bool(b.get("overwrite"))))
+        m = re.match(r"^/api/jobs/([A-Za-z0-9\-]+)/activity$", p)
+        if m and method == "POST":
+            ref = m.group(1)
+            if not c.execute("SELECT 1 FROM jobs WHERE ref=?", (ref,)).fetchone():
+                return self.send(404, {"error": "not found"})
+            if add_activity(c, ref, b.get("text"), b.get("date"), actor) is None:
+                raise ValueError("expected {\"text\": \"what happened\", \"date\": \"YYYY-MM-DD\"} (date is optional)")
+            c.commit()
+            return self.send(201, job_out(c, ref))
+        if p == "/api/no-response/sweep" and method == "POST":
+            return self.send(200, {"days": CFG.no_response_days, "moved": sweep_no_response(c, force=True)})
         m = re.match(r"^/api/jobs/([A-Za-z0-9\-]+)/stretch$", p)
         if m and method == "POST":
             ref = m.group(1)

@@ -49,6 +49,32 @@ If you want a robot to fire applications into the void, this is not that. If you
 
 ---
 
+## Skills for your agents
+
+The repo ships the agent side too. `AGENTS.md` is the rulebook an agent reads first: the API, how to write a role, and what it must never do. `.agents/skills/` (also linked as `.claude/skills/`) holds one skill per job, so an agent started in this folder (Claude Code, Codex and others that read these folders) picks them up by itself.
+
+| Skill | What it does |
+|---|---|
+| `job-link-to-tracker` | Reads one job link, checks it is new, scores it against your profile, adds it |
+| `job-email-tracker` | Reads recent job mail: receipts, replies, rejections and interview requests update their roles, and alert digests become new ones. Uses Porch Mail when it is installed, otherwise the mail tool you connected |
+| `indeed-jobs-to-tracker` | Searches Indeed, reads the adverts that could fit, adds the worthwhile ones |
+| `linkedin-top-applicant-tracker` | Reviews LinkedIn's Top Applicant collection |
+| `wttj-jobs-to-tracker` | Reads your matches on Welcome to the Jungle (Otta) |
+| `wellfound-jobs-to-tracker` | Searches Wellfound's role lists |
+| `cord-jobs-to-tracker` | Reads Cord's feed and records company messages waiting for your reply |
+| `haystack-jobs-to-tracker` | Reads Haystack's feed and inbox |
+| `hn-hiring-to-tracker` | Reads the Hacker News "Who is hiring?" thread |
+| `job-boards-to-tracker` | Runs the board skills above as one sweep, with one combined report |
+| `porch-mail` | Porch Mail's own guide for agents: read, search and organise mail and write drafts from the command line. It cannot send |
+| `job-pick-and-prepare` | Picks the strongest role in your queue and fills its form up to the review page |
+| `linkedin-easy-apply-prepare` | Finds a fresh Easy Apply role and fills it up to the review page |
+
+**[docs/skills.md](docs/skills.md) says how to set them up and what to type for each one**, and the app lists them under Settings → Agent skills, with a button to copy each command.
+
+They drive the browser you are signed in to, read your rules and confirmed answers before writing a word (`GET /api/profile`), and ask the app whether a role is already tracked before adding it (`GET /api/lookup`). The two that fill forms stop on the review page. You read it, and you click submit. `docs/ats-notes.md` collects what has been learned about individual sites, and the skills keep it up to date.
+
+---
+
 ## Harvest like it matters
 
 A job search is a pipeline. If you only apply to whatever is still in your tabs, you are leaving warm paths and new postings on the floor. The harvest is the job. The apply session is the payoff.
@@ -92,7 +118,7 @@ Your agents (or you) can pull from all of this:
 - **Company career boards:** Greenhouse, Ashby, Lever, and the rest. The ATS is recorded on the card so you know the form you are walking into.
 - **Startup lists and outlier roundups:** batch imports, scored and queued the same as a single link.
 
-**Job alerts, handled.** Alert emails (LinkedIn, Dice and Built In digests today) go straight in. Whoever has your mail hands the text to `POST /api/alerts/ingest`; the app parses each role, drops the ones you already track (same LinkedIn job id, same URL, or same company plus a near-identical title, in any status, so a role you closed never comes back), and triages the rest by title. Roles that look like your target work (solutions, forward deployed, applied AI) join the apply queue; everything else lands in Stretch with a reason. It remembers which emails it has read, so running it again is safe, and `dry_run` shows what would happen first.
+**Job alerts, handled.** Alert emails (LinkedIn, Dice and Built In digests today) go straight in. Whoever has your mail hands the text to `POST /api/alerts/ingest`; the app parses each role, drops the ones you already track (same LinkedIn job id, same URL, or same company plus a near-identical title, in any status, so a role you closed never comes back), and triages the rest by title. Roles that look like your target work join the apply queue; everything else lands in Stretch with a reason. The built-in title rules fit a solutions, forward deployed and applied AI search; the `[alerts]` section of `config.toml` sets your own target titles, switches a built-in rule off, or adds one (see `config.example.toml`). Pay lines in dollars, pounds and euros are read. It remembers which emails it has read, so running it again is safe, and `dry_run` shows what would happen first.
 
 ```bash
 curl -s localhost:8742/api/alerts/ingest -d '{"emails":[{"id":"<gmail id>","subject":"...","text":"<email body>"}],"dry_run":true}'
@@ -129,6 +155,13 @@ Custom answers are the difference between a form you dread and a form you finish
 **Make them portfolio-aware.** Point your AI at your real proof: GitHub repos, personal sites, posts, case studies, and your resume. The engine in this repo reads a local `profile.json` of hooks and proof paragraphs, then weaves them into paste-ready answers for that JD. Your agent should keep that profile honest: no invented credentials, no placeholder voice, no generic "I am passionate about your mission."
 
 You review, you edit, you paste, you own it. Amber answers are flagged when a fact is thin and needs your call.
+
+**Rules for what may be said.** The profile carries two short lists that every agent reads first (`GET /api/profile`, and the Profile rules page under Settings):
+
+- **Rules**: standing instructions such as "use the title Lead Developer for the Acme role", each with optional **never say** phrases. A drafted answer that uses one is marked Needs review, and an agent can test its own text with `POST /api/profile/check`.
+- **Confirmed answers**: the short facts forms keep asking for (notice period, sponsorship, pay expectation), with the day you confirmed each. An agent uses these instead of guessing, asks you when one is missing, and saves your answer with `POST /api/profile/facts`.
+
+Keep them in `profile.json` under `rules` and `facts`, add them in the app, or both.
 
 ---
 
@@ -170,6 +203,8 @@ That share card is for a mentor, for friends and family, or for anyone who asked
 
 ![Progress share card](docs/screenshots/progress-share-card.png)
 
+**After you apply.** A role moves through Applied, Recruiter screen, Next steps, Interview scheduled and Offer. Each one carries a **next action** and a follow-up date, which show under "needs you" on the Today page, and an **activity log**: dated notes on what happened (a call, a reply, a take-home sent), added by you or by an agent with `POST /api/jobs/<ref>/activity` and never edited or deleted. A saved role with a blocker goes **On hold** with the reason, out of the apply queue but not closed. Set `no_response_days` in `config.toml` and an Applied role with nothing heard for that long moves to **No response** by itself; it still counts as an application, and you set it back if they reply.
+
 Company limits and skips live in the same system. If a company caps you at three applications per rolling 30 days, the app tracks the window, pauses the leftover roles, and tells you when the door opens again. Roles are not closed. They wait.
 
 ---
@@ -183,12 +218,25 @@ Company limits and skips live in the same system. If a company caps you at three
 - **Custom answers** per JD, copy buttons, in-place edit
 - **Gmail receipts** matched back to the job (the app does not send mail)
 - **Company limits and Skip company**, with a reopen date
+- **Next action, activity log, On hold and No response**, so nothing you applied to goes quiet unnoticed
 - **Progress graph**, goal, streak, best day, share card
 - **Who to contact**, stored locally
 - **Duplicate guard** on URL or company plus similar title
 - **Answer library**, referrals, 1Password identity sheet, local screenshots, CSV/JSON export
+- **Markdown export and import**: one file per role, both ways
 
 All of it runs from a SQLite file in `data/`. Your real search never has to leave the machine.
+
+### Your roles as Markdown files
+
+The database is the store, and every role can also be a plain file: YAML frontmatter for the fields, then sections for the summary, your notes, the activity log and the job description.
+
+```
+python3 builder/markdown_tool.py export                      # one .md per role, in a folder per status
+python3 builder/markdown_tool.py import ~/notes/applications --dry-run
+```
+
+Export writes into `data/markdown/` (or `markdown_dir` in `config.toml`), so you can search the tracker with grep, keep it in git, or let an agent read it without the API. Import reads a folder of such files. A file needs only a company and a title, and a tracker kept by hand reads too: lowercase statuses such as `interested`, `applied` and `recruiter-screen`, `salary_min` and `salary_max`, a `job_url`, and a folder per status. A file that describes a role you already track updates it and keeps your edits (`--overwrite` lets the file win); nothing is deleted. The Data page has the same two buttons.
 
 ---
 
@@ -224,8 +272,8 @@ Optional install units, with `__INSTALL_DIR__` placeholders:
 
 | File | What it is |
 |---|---|
-| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
-| `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet |
+| `config.toml` | Port (default 8742), bind, timezone, daily goal, progress start, job-alert title rules (`[alerts]`), `no_response_days`, `markdown_dir`, paths, database file name (`db_file`), branding (`logo`, `favicon`, `static_overlay`), `dev_origins` for a front-end dev server (loopback only), `seed_path = "none"` to never seed |
+| `profile.json` | Display name, proofs, company hooks, skills, fit rules, Identity sheet, `rules` and `facts` for what may be said |
 | `seed/example_seed.json` | Fictional first-run jobs. Your real jobs live in `data/njc.db` |
 | `.env` | Optional. See `.env.example`. Never commit real keys |
 

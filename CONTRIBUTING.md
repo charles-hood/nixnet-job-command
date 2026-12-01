@@ -12,6 +12,8 @@ Thanks for showing up. This project is a local-first scaffold. Keep it that way.
 - Treat `profile.example.json` and `seed/example_seed.json` as fiction. If you add examples, use clearly fake companies (Acme Cloud, Globex AI) and `example.com` contacts.
 - The nixfred hexagon and wordmark in `brand/` are locked. Do not recolor, restyle, or redraw them. See [the nixfred brand standard](https://github.com/nixfred/nixfredOS/blob/main/brand/README.md).
 
+- Skills in `.agents/skills/` prepare applications and stop at the review page. A skill that submits, messages, accepts consent or works around a site's bot checks will not be merged. Keep them free of anyone's personal details: the candidate comes from `GET /api/profile`.
+
 ## How to work
 
 ```

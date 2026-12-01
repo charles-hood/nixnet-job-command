@@ -18,6 +18,7 @@ bind = "127.0.0.1"
 # dev_origins = ["http://localhost:3000"]
 # data_dir = "./data"   # keep this on a LOCAL disk, not a network share
 # db_file = "njc.db"     # keep an existing name, for example "jcc.db"
+# markdown_dir = "./data/markdown"   # where "Write Markdown files" puts one .md per role
 # profile_path = "./profile.json"
 # seed_path = "./seed/example_seed.json"   # "none" turns seeding off
 
@@ -27,6 +28,10 @@ timezone = "local"
 daily_goal = 5
 # First day of the Progress graph. If omitted, first boot uses today.
 # progress_start = "2026-11-25"
+
+# Applied roles with nothing heard for this many days move to "No response" by themselves (an activity
+# entry or a follow-up date still ahead keeps a role where it is). 0 turns this off.
+no_response_days = 0
 
 # Queue order. "manual" keeps the stored queue_rank. "newest_best" re-ranks on every read by fit score plus
 # how new the role is (HOT roles stay first), so a fresh strong role rises and a stale one sinks by itself.
@@ -43,6 +48,27 @@ min_base_pay = 150000
 locations = ["Remote US", "Portland, OR"]
 kinds = ["SE", "SA", "FDE", "DevRel", "Customer Engineer"]
 notes = "Change these to match your search."
+
+# Job-alert triage. Roles read from alert emails are sorted by title: Stretch rules run first, in order,
+# then a title that matches [alerts.main] joins the apply queue and anything else goes to Stretch.
+# Leave this section out to keep the built-in rules (solutions, forward deployed and applied AI work).
+# Patterns are regular expressions, matched without regard to case. Single quotes take them as written.
+#
+# [alerts.main]
+# pattern = 'full[- ]stack|product engineer|react native'
+# no_match_reason = "The title does not name your target work. Read the posting before you apply."
+#
+# The built-in Stretch rules are junior, clearance, agency and leadership. Name one to change it or turn it off:
+# [alerts.stretch.leadership]
+# enabled = false
+#
+# [alerts.stretch.junior]
+# unless = 'associate director'       # an exception: these titles pass the rule
+#
+# Any other name adds a rule after the built-in ones:
+# [alerts.stretch.contract]
+# pattern = '\bcontract\b'
+# reason = "Contract role. Check the day rate and terms first."
 
 # Optional branding and defaults.
 # first_name = "Alex"

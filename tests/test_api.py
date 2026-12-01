@@ -218,6 +218,331 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(config._parse_toml_fallback(example)["fit"]["locations"], ["Remote US", "Portland, OR"])
 
 
+    # ---- tracking: statuses, next action, activity log, no-response sweep ----
+    def _new_job(self, **kw):
+        body = {"company": "Tracking Test Co", "role": "Role %s" % len(kw) + str(kw.get("n", "")), "source": "test"}
+        body.update(kw)
+        body.pop("n", None)
+        return self._send("POST", "/api/jobs", body)[1]
+
+    def test_new_statuses_and_hold_reason(self):
+        stats = self.get("/api/stats")[1]
+        for st in ("On hold", "Recruiter screen", "No response"):
+            self.assertIn(st, stats["statuses"])
+        j = self._new_job(role="Hold role")
+        held = self._send("PATCH", "/api/jobs/" + j["ref"], {"status": "On hold", "hold_reason": "Needs a clearance I do not hold"})[1]
+        self.assertEqual((held["status"], held["hold_reason"]), ("On hold", "Needs a clearance I do not hold"))
+        on_hold = [x["ref"] for x in self.get("/api/jobs?status=On%20hold")[1]]
+        self.assertIn(j["ref"], on_hold)
+        stats = self.get("/api/stats")[1]
+        self.assertEqual(stats["census_sum"], stats["total"])                    # the tiles still add up
+        self.assertIn("On hold", [row[0] for row in stats["census"]])
+        screen = self._send("PATCH", "/api/jobs/" + j["ref"], {"status": "Recruiter screen"})[1]
+        self.assertEqual(screen["status"], "Recruiter screen")
+        stats = self.get("/api/stats")[1]
+        self.assertGreaterEqual(dict(stats["funnel"])["Next steps+"], 1)       # a recruiter screen counts as moving
+        self.assertEqual(stats["census_sum"], stats["total"])
+
+    def test_next_action_shows_with_follow_ups(self):
+        j = self._new_job(role="Next action role")
+        self._send("PATCH", "/api/jobs/" + j["ref"], {"next_action": "Send the portfolio link"})
+        k = self._new_job(role="Dated follow-up role")
+        self._send("PATCH", "/api/jobs/" + k["ref"], {"follow_up": "2031-01-05", "next_action": "Chase the recruiter"})
+        fu = self.get("/api/stats")[1]["followups"]
+        mine = [f for f in fu if f["ref"] in (j["ref"], k["ref"])]
+        self.assertEqual([(f["ref"], f["at"], f["next_action"]) for f in mine],
+                         [(k["ref"], "2031-01-05", "Chase the recruiter"), (j["ref"], "", "Send the portfolio link")])   # dated first
+
+    def test_activity_log(self):
+        j = self._new_job(role="Activity role")
+        ref = j["ref"]
+        self.assertEqual(j["activity"], [])
+        status, out = self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "Recruiter called, wants salary range", "date": "2031-02-01"})
+        self.assertEqual(status, 201)
+        self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "Sent the range"})
+        log = self.get("/api/jobs/%s/activity" % ref)[1]["activity"]
+        self.assertEqual({e["text"] for e in log}, {"Recruiter called, wants salary range", "Sent the range"})
+        self.assertEqual(next(e for e in log if e["text"].startswith("Recruiter"))["date"], "2031-02-01")
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/jobs/%s/activity" % ref, {"text": "   "})
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/jobs/J-NOPE/activity", {"text": "x"})
+        self.assertEqual(e.exception.code, 404)
+        # A PATCH cannot rewrite the log, and the list view does not carry it.
+        after = self._send("PATCH", "/api/jobs/" + ref, {"activity": [], "notes": "n"})[1]
+        self.assertEqual(len(after["activity"]), 2)
+        self.assertNotIn("activity", next(x for x in self.get("/api/jobs")[1] if x["ref"] == ref))
+        # An export imported back keeps the log once, and does not store computed fields.
+        full = self.get("/api/jobs/" + ref)[1]
+        self._send("POST", "/api/import", {"jobs": [dict(full)]})
+        self._send("POST", "/api/import", {"jobs": [{"ref": "J-ACT-IMPORT", "company": "Imported Co", "role": "R", "history": [{"x": 1}],
+                                                     "activity": [{"date": "2031-03-01", "text": "Found the role"}]}]})
+        self.assertEqual(len(self.get("/api/jobs/" + ref)[1]["activity"]), 2)
+        got = self.get("/api/jobs/J-ACT-IMPORT")[1]
+        self.assertEqual([(e["date"], e["text"]) for e in got["activity"]], [("2031-03-01", "Found the role")])
+        self.assertNotEqual(got["history"], [{"x": 1}])
+
+    def test_no_response_sweep(self):
+        srv = self.server_mod
+        old = (srv.today_et() - __import__("datetime").timedelta(days=40)).isoformat()
+        recent = (srv.today_et() - __import__("datetime").timedelta(days=3)).isoformat()
+        quiet = self._new_job(role="Quiet role", status="Applied", date_applied=old)["ref"]
+        heard = self._new_job(role="Heard-from role", status="Applied", date_applied=old)["ref"]
+        self._send("POST", "/api/jobs/%s/activity" % heard, {"text": "Recruiter replied", "date": recent})
+        waiting = self._new_job(role="Waiting role", status="Applied", date_applied=old, follow_up="2099-01-01")["ref"]
+        self.assertEqual(self._send("POST", "/api/no-response/sweep", {})[1], {"days": 0, "moved": []})    # off by default
+        srv.CFG.no_response_days = 30
+        try:
+            moved = self._send("POST", "/api/no-response/sweep", {})[1]["moved"]
+        finally:
+            srv.CFG.no_response_days = 0
+        self.assertIn(quiet, moved)
+        self.assertNotIn(heard, moved)
+        self.assertNotIn(waiting, moved)
+        q = self.get("/api/jobs/" + quiet)[1]
+        self.assertEqual(q["status"], "No response")
+        self.assertEqual(q["date_applied"], old)                                   # still counts as an application
+        self.assertIn("Moved to No response", q["activity"][0]["text"])
+        self.assertEqual(q["history"][0]["actor"], "auto")
+        self.assertEqual(self.get("/api/jobs/" + heard)[1]["status"], "Applied")
+
+    # ---- profile rules and confirmed facts ----
+    def test_profile_rules_and_facts(self):
+        PR = __import__("profile_rules")
+        rules = PR.rules_from({"rules": ["Keep dates exact.", {"rule": "Use the title Lead Developer.", "never_say": ["CTO", "Chief Technology Officer", "cto"]}]},
+                              [{"never_say": "Initech, Globex"}, {}, 7])
+        self.assertEqual([(r["rule"], r["never_say"], r["source"]) for r in rules],
+                         [("Keep dates exact.", [], "profile.json"),
+                          ("Use the title Lead Developer.", ["CTO", "Chief Technology Officer"], "profile.json"),
+                          ("Never say: Initech, Globex", ["Initech", "Globex"], "app")])
+        hits = PR.check("I was chief  technology officer at Initech, then a director.", rules)
+        self.assertEqual([h["phrase"] for h in hits], ["Chief Technology Officer", "Initech"])
+        self.assertEqual(PR.check("I led the doctor-facing product.", rules), [])                # "cto" inside a word is not a hit
+        items = PR.flag_answers([{"q": "x", "a": "As CTO I shipped it."}, {"q": "y", "a": "As lead developer I shipped it."}], rules)
+        self.assertTrue(items[0]["needs_review"])
+        self.assertIn('"CTO"', items[0]["note"])
+        self.assertNotIn("needs_review", items[1])
+        facts = PR.facts_from({"facts": [{"q": "Notice period", "a": "One month", "confirmed": "2030-01-05"}, {"q": "No answer"}]},
+                              [{"q": "notice period", "a": "Two weeks", "confirmed": "2030-06-01"}, {"question": "Sponsorship", "answer": "Not needed"}])
+        self.assertEqual([(f["q"], f["a"], f["confirmed"], f["source"]) for f in facts],
+                         [("notice period", "Two weeks", "2030-06-01", "app"), ("Sponsorship", "Not needed", "", "app")])
+
+    def test_profile_api(self):
+        status, out = self.get("/api/profile")
+        self.assertEqual(status, 200)
+        self.assertTrue(out["example_profile"])
+        self.assertIn("display_name", out["profile"])
+        self.assertNotIn("rules", out["profile"])
+        self.assertTrue(any(r["source"] == "profile.json" for r in out["rules"]))               # the example ships a few
+        self.assertTrue(any(f["source"] == "profile.json" for f in out["facts"]))
+        status, got = self._send("POST", "/api/profile/rules", {"rule": "Do not name the old employer.", "never_say": ["Vandelay"]})
+        self.assertEqual(status, 201)
+        self._send("POST", "/api/profile/rules", {"rule": "do not name the old employer."})       # the same rule is not added twice
+        mine = [r for r in self.get("/api/profile")[1]["rules"] if r["source"] == "app"]
+        self.assertEqual([(r["rule"], r["never_say"]) for r in mine], [("Do not name the old employer.", ["Vandelay"])])
+        self.assertTrue(mine[0]["added"])
+        self.assertEqual(self._send("POST", "/api/profile/check", {"text": "I worked at Vandelay Industries."})[1]["hits"][0]["phrase"], "Vandelay")
+        self.assertTrue(self._send("POST", "/api/profile/check", {"text": "I worked at Acme."})[1]["ok"])
+        self._send("POST", "/api/profile/facts", {"q": "Salary expectation", "a": "100,000"})
+        self._send("POST", "/api/profile/facts", {"q": "salary expectation", "a": "110,000", "confirmed": "2031-04-02"})
+        facts = [f for f in self.get("/api/profile")[1]["facts"] if f["q"].lower() == "salary expectation"]
+        self.assertEqual([(f["a"], f["confirmed"]) for f in facts], [("110,000", "2031-04-02")])
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._send("POST", "/api/profile/facts", {"q": "No answer given"})
+        self.assertEqual(e.exception.code, 400)
+        # A generated answer that uses a forbidden phrase is flagged for review, not silently pasted.
+        j = self._send("POST", "/api/jobs", {"company": "Vandelay", "role": "Senior Solutions Engineer", "source": "test"})[1]
+        items = self._send("POST", "/api/jobs/%s/custom-answers" % j["ref"], {"force": True})[1]["custom_answers"]["items"]
+        flagged = [i for i in items if "Vandelay" in i["a"]]
+        self.assertTrue(flagged)
+        self.assertTrue(all(i.get("needs_review") and "profile rules" in i["note"] for i in flagged))
+        self._send("POST", "/api/settings", {"profile_rules": []})
+        self.assertEqual([r for r in self.get("/api/profile")[1]["rules"] if r["source"] == "app"], [])
+
+    # ---- roles as Markdown ----
+    HAND_KEPT = """---
+company: Hand Kept Co
+title: 'Staff Engineer, Platform'
+location: UK - London
+work_arrangement: hybrid
+employment_type: full-time
+status: recruiter-screen
+date_found: '2031-05-01'
+date_applied: '2031-05-03'
+last_activity: '2031-05-09'
+next_action: Send availability for the screen.
+next_action_date: '2031-05-12'
+job_url: https://jobs.example.com/hand-kept/staff-platform?utm_source=x
+source: A recruiter message, then the employer's own
+  listing was verified
+salary_min: 90000
+salary_max: 110000
+salary_currency: GBP
+contact_name: Sam Recruiter
+contact_email: sam@example.com
+interest: 8
+tags:
+- platform
+- typescript
+---
+
+# Hand Kept Co: Staff Engineer, Platform
+
+## Summary
+
+Strong match on the platform work.
+
+## Requirements
+
+- Eight years of TypeScript.
+
+## Fit assessment
+
+Kubernetes depth is not established.
+
+## Application notes
+
+Applied with the standard resume.
+
+## Salary research
+
+Glassdoor says the band is fair.
+
+## Activity
+
+- 2031-05-09: Recruiter replied and asked for
+  availability.
+- 2031-05-03: Applied through the careers page.
+- Found the role.
+
+## Interview notes
+
+## Original job description
+
+# Staff Engineer, Platform
+
+## About us
+
+We build platforms.
+"""
+
+    def test_markdown_reads_a_hand_kept_tracker_file(self):
+        MD = __import__("markdown")
+        j = MD.md_to_job(self.HAND_KEPT, "applications/recruiter-screen/2031-05-01-hand-kept-co-staff-engineer.md")
+        self.assertEqual((j["company"], j["role"], j["status"], j["source_status"]),
+                         ("Hand Kept Co", "Staff Engineer, Platform", "Recruiter screen", "recruiter-screen"))
+        self.assertEqual((j["remote"], j["created_at"], j["date_applied"], j["follow_up"]), ("hybrid", "2031-05-01", "2031-05-03", "2031-05-12"))
+        self.assertEqual(j["source"], "A recruiter message, then the employer's own listing was verified")      # a folded value
+        self.assertEqual((j["comp"], j["comp_max"], j["fit_score"], j["skills"]), ("£90,000 – £110,000", 110000, 80, ["platform", "typescript"]))
+        self.assertEqual(j["contacts"], "Sam Recruiter, sam@example.com")
+        self.assertEqual((j["fit_notes"], j["gaps"]), ("Strong match on the platform work.", "Kubernetes depth is not established."))
+        self.assertIn("## Salary research\nGlassdoor", j["notes"])                    # a section with no field of its own is kept
+        self.assertTrue(j["jd"].startswith("# Staff Engineer, Platform"))
+        self.assertIn("## About us", j["jd"])                                          # the advert's own headings stay in it
+        self.assertEqual([(e["date"], e["text"]) for e in j["activity"]],
+                         [("2031-05-09", "Recruiter replied and asked for availability."), ("2031-05-03", "Applied through the careers page."),
+                          ("2031-05-09", "Found the role.")])                          # an undated note takes last_activity
+        # A folder name is a status when the file names none; a file with no company and title is not a role.
+        self.assertEqual(MD.md_to_job("# Folder Co: Engineer\n", "tracker/on-hold/x.md")["status"], "On hold")
+        self.assertIsNone(MD.md_to_job("# Job applications\n\nHow this folder works.", "applications/README.md"))
+        # Written out and read back, it is the same role.
+        back = MD.md_to_job(MD.job_to_md(dict(j, ref="J-RT")), "x.md")
+        for k in ("company", "role", "status", "location", "remote", "date_applied", "follow_up", "next_action", "posting_url",
+                  "comp", "comp_max", "fit_score", "skills", "fit_notes", "gaps", "requirements", "notes", "jd"):
+            self.assertEqual(back.get(k), j.get(k), k)
+        self.assertEqual(sorted((e["date"], e["text"]) for e in back["activity"]), sorted((e["date"], e["text"]) for e in j["activity"]))
+
+    def test_markdown_matching_keeps_distinct_postings_apart(self):
+        MD = __import__("markdown")
+        tracked = [{"ref": "J-1", "company": "Acme", "role": "Engineer", "posting_url": "https://uk.indeed.com/viewjob?jk=aaa&from=serp"},
+                   {"ref": "J-2", "company": "Board Co", "role": "Lead", "posting_url": "https://board.example.com/search?q=lead"},
+                   {"ref": "J-3", "company": "No Link Ltd", "role": "Staff Engineer"}]
+        m = lambda **j: MD.match_existing(j, tracked)
+        self.assertEqual(m(company="Globex", role="Developer", posting_url="https://uk.indeed.com/viewjob?jk=bbb"), "")       # the query names the posting
+        self.assertEqual(m(company="Acme", role="Engineer", posting_url="https://uk.indeed.com/viewjob?utm_source=x&jk=aaa"), "J-1")   # tracking is ignored
+        self.assertEqual(m(company="Other Co", role="Designer", posting_url="https://board.example.com/search?q=lead"), "")   # a board's search page is not a role
+        self.assertEqual(m(company="Acme", role="Engineer", posting_url="https://jobs.example.com/acme/2"), "")              # a second posting of one title
+        self.assertEqual(m(company="no link ltd", role="Staff  Engineer", posting_url="https://jobs.example.com/nl/1"), "J-3")
+        self.assertEqual(m(ref="J-2", company="Renamed", role="Renamed"), "J-2")
+
+    def test_markdown_import_and_export(self):
+        name = "applications/recruiter-screen/2031-05-01-hand-kept-co-staff-engineer.md"
+        files = [{"name": name, "text": self.HAND_KEPT}, {"name": "applications/README.md", "text": "# Job applications\n"},
+                 {"name": "applications/applied/blank.md", "text": "nothing here"}]
+        dry = self._send("POST", "/api/import/markdown", {"files": files, "dry_run": True})[1]
+        self.assertEqual((dry["add"], dry["update"], len(dry["skipped"])), (1, 0, 2))
+        self.assertFalse([j for j in self.get("/api/jobs")[1] if j["company"] == "Hand Kept Co"])                 # a dry run adds nothing
+        done = self._send("POST", "/api/import/markdown", {"files": files})[1]
+        self.assertEqual((done["added"], done["roles"][0]["action"]), (1, "add"))
+        ref = done["roles"][0]["ref"]
+        got = self.get("/api/jobs/" + ref)[1]
+        self.assertEqual((got["status"], got["date_applied"], got["next_action"], got["source_file"]), ("Recruiter screen", "2031-05-03", "Send availability for the screen.", name))
+        self.assertEqual(len(got["activity"]), 3)
+        # Importing the same file again matches the role (same file name, same posting) and changes nothing you edited.
+        self._send("PATCH", "/api/jobs/" + ref, {"status": "Interview scheduled", "notes": "My own note"})
+        again = self._send("POST", "/api/import/markdown", {"files": files[:1]})[1]
+        self.assertEqual((again["add"], again["update"], again["roles"][0]["ref"]), (0, 1, ref))
+        got = self.get("/api/jobs/" + ref)[1]
+        self.assertEqual((got["status"], got["notes"], len(got["activity"])), ("Interview scheduled", "My own note", 3))
+        # One role as Markdown, carrying its ref, reads back onto the same role.
+        status, text = self.get("/api/export.md?ref=" + ref)
+        text = text.decode()
+        self.assertIn('ref: "%s"' % ref, text)
+        self.assertIn('status: "Interview scheduled"', text)
+        self.assertIn("- 2031-05-03: Applied through the careers page.", text)
+        edited = text.replace("My own note", "Edited in the file")
+        over = self._send("POST", "/api/import/markdown", {"files": [{"name": "anything.md", "text": edited}], "overwrite": True})[1]
+        self.assertEqual(over["roles"][0]["ref"], ref)
+        self.assertEqual(self.get("/api/jobs/" + ref)[1]["notes"], "Edited in the file")
+        # Export writes a folder per status into the configured folder, and tidies up after a status change.
+        out = self._send("POST", "/api/export/markdown", {})[1]
+        root = Path(out["dir"])
+        self.assertEqual(root.resolve(), Path(self.server_mod.CFG.markdown_dir).resolve())
+        self.assertEqual(out["roles"], len(self.get("/api/jobs")[1]))
+        mine = list(root.glob("interview-scheduled/%s-hand-kept-co-*.md" % ref))
+        self.assertEqual(len(mine), 1)
+        self._send("PATCH", "/api/jobs/" + ref, {"status": "Offer"})
+        other = root / "keep-me.md"
+        other.write_text("not ours", encoding="utf-8")
+        out = self._send("POST", "/api/export/markdown", {})[1]
+        self.assertEqual((out["written"], out["removed"]), (1, 1))
+        self.assertFalse(mine[0].exists())
+        self.assertTrue(list(root.glob("offer/%s-hand-kept-co-*.md" % ref)))
+        self.assertTrue(other.exists())                                                 # a file the app did not write is left alone
+        self.assertEqual(self._send("POST", "/api/export/markdown", {})[1]["written"], 0)
+
+    def test_skills_are_listed_for_the_ui(self):
+        SK = __import__("skills")
+        self.assertEqual(SK.split_description("Adds a link. Use when asked to track one. Do not use for applying."),
+                         ("Adds a link.", "Use when asked to track one. Do not use for applying."))
+        self.assertEqual(SK.split_description("Reads mail."), ("Reads mail.", ""))
+        self.assertEqual([SK.kind(n) for n in ("indeed-jobs-to-tracker", "job-email-tracker", "job-pick-and-prepare", "porch-mail")],
+                         ["find", "find", "prepare", "tool"])
+        self.assertEqual(SK.list_skills("/nonexistent/folder"), [])
+        status, out = self.get("/api/skills")
+        self.assertEqual(status, 200)
+        by = {s["name"]: s for s in out["skills"]}
+        self.assertIn("job-link-to-tracker", by)
+        self.assertEqual(by["job-pick-and-prepare"]["kind"], "prepare")
+        for s in out["skills"]:                                   # every shipped skill says what it does and when to use it
+            self.assertTrue(s["summary"] and s["when"], s["name"])
+            self.assertEqual(s["path"], ".agents/skills/%s/SKILL.md" % s["name"])
+        self.assertEqual([s["kind"] for s in out["skills"]], sorted((s["kind"] for s in out["skills"]), key=["find", "prepare", "tool"].index))
+
+    def test_lookup_says_whether_a_role_is_tracked(self):
+        from urllib.parse import urlencode
+        look = lambda **kw: self.get("/api/lookup?" + urlencode(kw))[1]
+        j = self._send("POST", "/api/jobs", {"company": "Lookup Labs", "role": "Staff Engineer", "source": "test",
+                                             "posting_url": "https://uk.indeed.com/viewjob?jk=look1"})[1]
+        self.assertEqual(look(url="https://uk.indeed.com/viewjob?jk=look1&from=serp")["match"]["ref"], j["ref"])     # by link alone
+        self.assertFalse(look(url="https://uk.indeed.com/viewjob?jk=other")["tracked"])                              # another posting
+        got = look(company="lookup labs", role="Principal Engineer", url="https://jobs.example.com/ll/9")
+        self.assertFalse(got["tracked"])
+        self.assertEqual([x["ref"] for x in got["same_company"]], [j["ref"]])                                        # but the company is known
+        self.assertEqual(got["same_company"][0]["status"], "To apply")
+        self.assertEqual(look(company="Nobody Inc", role="X"), {"tracked": False, "match": None, "same_company": []})
+
     # ---- job-alert intake ----
     ALERT = """Your job alert for Solutions Engineer in United States
 Forward Deployed Engineer
@@ -325,6 +650,84 @@ View job: https://www.linkedin.com/comm/jobs/view/9000000004/?trackingId=jkl
         self.assertEqual(AL.triage("Forward Deployed Engineer")[0], "main")
         self.assertEqual(AL.triage("Sr. Solutions Architect, AI Infrastructure")[0], "main")
 
+
+    def test_alert_triage_rules_from_config(self):
+        AL = __import__("alerts")
+        try:
+            # A search in another field: its own target titles, the leadership rule off, one rule added.
+            problems = AL.configure({
+                "main": {"pattern": r"full[- ]stack|react native|product engineer"},
+                "stretch": {
+                    "leadership": {"enabled": False},
+                    "junior": {"unless": "associate director"},
+                    "contract": {"pattern": r"\bcontract\b", "reason": "Contract role."},
+                },
+            })
+            self.assertEqual(problems, [])
+            self.assertEqual(AL.triage("Senior Full-Stack Engineer"), ("main", ""))
+            self.assertEqual(AL.triage("Engineering Manager, React Native")[0], "main")        # leadership rule is off
+            self.assertEqual(AL.triage("Associate Director, Product Engineer")[0], "main")     # the junior exception
+            self.assertEqual(AL.triage("Associate Product Engineer")[0], "stretch")            # the built-in still runs
+            self.assertEqual(AL.triage("Full Stack Engineer (Contract)"), ("stretch", "Contract role."))
+            lane, reason = AL.triage("Forward Deployed Engineer")                              # no longer a target
+            self.assertEqual(lane, "stretch")
+            self.assertNotIn("solutions", reason)
+            # A pattern that does not compile is reported and ignored; the built-in rule keeps working.
+            problems = AL.configure({"main": {"pattern": "("}, "stretch": {"junior": {"pattern": "["}, "new": {"reason": "x"}}})
+            self.assertEqual(len(problems), 3)
+            self.assertEqual(AL.triage("Forward Deployed Engineer")[0], "main")
+            self.assertEqual(AL.triage("Junior Solutions Engineer")[0], "stretch")
+        finally:
+            AL.configure(None)
+        self.assertEqual(AL.triage("Forward Deployed Engineer")[0], "main")                    # back to the defaults
+        self.assertEqual(AL.triage("Director of Solutions Engineering")[0], "stretch")
+
+    def test_alert_rules_read_the_same_with_and_without_tomllib(self):
+        import config
+        text = """
+[alerts.main]
+pattern = 'full[- ]stack|\\bai\\s+engineer'
+no_match_reason = "Not my field."
+
+[alerts.stretch.leadership]
+enabled = false
+
+[alerts.stretch.clearance]
+pattern = "clearance|ts\\\\s*/\\\\s*sci"
+reason = "Needs \\"clearance\\"."
+"""
+        got = config._parse_toml_fallback(text)
+        self.assertEqual(got["alerts"]["main"]["pattern"], r"full[- ]stack|\bai\s+engineer")   # literal string, as written
+        self.assertEqual(got["alerts"]["stretch"]["clearance"]["pattern"], r"clearance|ts\s*/\s*sci")   # basic string, unescaped
+        self.assertEqual(got["alerts"]["stretch"]["clearance"]["reason"], 'Needs "clearance".')
+        self.assertIs(got["alerts"]["stretch"]["leadership"]["enabled"], False)
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            return
+        self.assertEqual(tomllib.loads(text), got)
+
+    def test_alert_pay_lines_in_pounds_and_euros(self):
+        AL = __import__("alerts")
+        text = """Your job alert for Full Stack Engineer in United Kingdom
+Senior Full Stack Engineer
+Acme Cloud
+London, England, United Kingdom (Hybrid)
+£70K/yr - £90K/yr
+View job: https://www.linkedin.com/comm/jobs/view/9100000001/?trackingId=x
+----------------------------------------
+Lead Engineer
+Globex AI
+Berlin, Germany
+€80,000 - €95,000
+View job: https://www.linkedin.com/comm/jobs/view/9100000002/?trackingId=y
+----------------------------------------
+"""
+        got = AL.parse_linkedin(text, "e-uk")
+        self.assertEqual([(g["title"], g["company"], g["comp"]) for g in got],
+                         [("Senior Full Stack Engineer", "Acme Cloud", "£70K/yr - £90K/yr"),
+                          ("Lead Engineer", "Globex AI", "€80,000 - €95,000")])
+        self.assertEqual(got[0]["location"], "London, England, United Kingdom (Hybrid)")
 
     def test_alert_same_title_different_postings_both_appear(self):
         AL = __import__("alerts")

@@ -38,7 +38,7 @@ export function outsideMatches(jobs: Job[], q: string, inList: Job[]) {
 }
 
 /* ---------- Duplicates: a role already applied for, by URL or by company + near-identical title ---------- */
-const LATER = new Set(["Applied", "Next steps", "Interview scheduled", "Offer", "Rejected"])
+const LATER = new Set(["Applied", "Recruiter screen", "Next steps", "Interview scheduled", "Offer", "No response", "Rejected"])
 function normUrl(u: string | null | undefined) {
   if (!u) return ""
   try {

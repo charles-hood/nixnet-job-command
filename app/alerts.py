@@ -16,7 +16,8 @@ This module turns that text into role dicts, drops the ones already tracked
 (same LinkedIn job id, same apply URL, or same company plus a near-identical
 title), and triages the rest by title so nothing is lost: roles that look like
 your target work go to the main apply queue, everything else goes to Stretch
-with a reason. It never applies to anything and never reads a mailbox itself.
+with a reason. The title rules come from the [alerts] section of config.toml
+(see configure), with the built-in rules as the defaults. It never applies to anything and never reads a mailbox itself.
 Whoever has the mail (an agent, a script with its own Gmail login) hands the
 text to POST /api/alerts/ingest.
 """
@@ -31,23 +32,123 @@ ALERT_HEAD = re.compile(r"^Your job alert for\s+(.+)$", re.I)
 DASHES = re.compile(r"^-{5,}$")
 URL_ONLY = re.compile(r"^https?://\S+$", re.I)
 INLINE_LINK_LABEL = re.compile(r"^(View all jobs|See all jobs on LinkedIn|Manage your job alerts|Unsubscribe|Learn why we included this)\b", re.I)
-SALARY = re.compile(r"^\$[\d,.]+\s*[kKmM]?(?:\s*/\s*(?:yr|year|hr|hour))?(?:\s*[-–to]+\s*\$?[\d,.]+\s*[kKmM]?(?:\s*/\s*(?:yr|year|hr|hour))?)?(?:\s*\S.*)?$")
+# A pay line: "$120K/yr - $150K/yr", "£60,000 - £80,000", "€70K/yr". Dollar, pound and euro signs are read.
+CURRENCY = "$£€"
+SALARY = re.compile(r"^[$£€][\d,.]+\s*[kKmM]?(?:\s*/\s*(?:yr|year|hr|hour|day))?(?:\s*[-–to]+\s*[$£€]?[\d,.]+\s*[kKmM]?(?:\s*/\s*(?:yr|year|hr|hour|day))?)?(?:\s*\S.*)?$")
 BADGE = re.compile(
     r"^(fast growing|this company is actively hiring|actively (?:hiring|recruiting)|apply with resume.*|easy apply|promoted|"
     r"be an early applicant|new|reposted.*|\d+\s+(?:connections?|school alumni.*|alumni.*|applicants?.*|company alumni.*)|"
     r".*\bconnections?)$", re.I)
 
-# Roles that look like the target work: solutions / forward deployed / applied AI.
-TARGET = re.compile(
-    r"solutions?\s+(?:engineer|architect|consultant)|sales\s+engineer|pre-?sales|forward[- ]deployed|\bfde\b|"
-    r"deployed\s+engineer|customer\s+(?:engineer|solutions)|field\s+(?:engineer|cto|solutions)|applied\s+ai|"
-    r"ai\s+(?:solutions?|architect|engineer|forward)|technical\s+(?:account|solutions?|sales)|"
-    r"partner\s+(?:solutions?|engineer)|developer\s+(?:relations|advocate)|enterprise\s+(?:se|solutions)|"
-    r"solution\s+(?:engineer|architect)", re.I)
-JUNIOR = re.compile(r"\b(?:intern|internship|entry[- ]level|new grad|graduate|apprentice|associate|junior|jr\.?)\b", re.I)
-CLEARANCE = re.compile(r"\b(?:classified|clearance|ts\s*/\s*sci|top secret|polygraph)\b", re.I)
-AGENCY = re.compile(r"^\s*(?:hiring|urgent(?:ly)?(?: hiring)?|immediate(?:ly)? hiring)\b[\s:-]+(?:for\b)?", re.I)
-LEADERSHIP = re.compile(r"\b(?:vice president|vp|svp|evp|chief|head of|director|manager|president|cell lead)\b", re.I)
+# ---- title triage rules ----
+# The built-in rules fit the search the app was first written for (solutions, forward deployed, applied AI).
+# An [alerts] section in config.toml changes them; see configure(). With no section these are used as they are.
+DEFAULT_MAIN = {
+    "pattern": (
+        r"solutions?\s+(?:engineer|architect|consultant)|sales\s+engineer|pre-?sales|forward[- ]deployed|\bfde\b|"
+        r"deployed\s+engineer|customer\s+(?:engineer|solutions)|field\s+(?:engineer|cto|solutions)|applied\s+ai|"
+        r"ai\s+(?:solutions?|architect|engineer|forward)|technical\s+(?:account|solutions?|sales)|"
+        r"partner\s+(?:solutions?|engineer)|developer\s+(?:relations|advocate)|enterprise\s+(?:se|solutions)|"
+        r"solution\s+(?:engineer|architect)"),
+    "no_match_reason": "The title does not name your target work (solutions, forward deployed, applied AI). Read the posting before you spend an application.",
+}
+# Used when config names its own main pattern but no reason, so the card does not describe someone else's search.
+GENERIC_NO_MATCH = "The title does not name your target work. Read the posting before you spend an application."
+# Stretch rules, checked in this order before the main pattern. (name, rule)
+DEFAULT_STRETCH = [
+    ("junior", {
+        "pattern": r"\b(?:intern|internship|entry[- ]level|new grad|graduate|apprentice|associate|junior|jr\.?)\b",
+        "reason": "Entry-level or associate title. Kept in case the scope is bigger than the title."}),
+    ("clearance", {
+        "pattern": r"\b(?:classified|clearance|ts\s*/\s*sci|top secret|polygraph)\b",
+        "reason": "The title mentions a security clearance or classified work. Check you qualify before you apply."}),
+    ("agency", {
+        "pattern": r"^\s*(?:hiring|urgent(?:ly)?(?: hiring)?|immediate(?:ly)? hiring)\b[\s:-]+(?:for\b)?",
+        "reason": "Looks like a staffing-agency post, not the employer's own listing. Find the real posting first."}),
+    ("leadership", {
+        "pattern": r"\b(?:vice president|vp|svp|evp|chief|head of|director|manager|president|cell lead)\b",
+        "reason": "Management or executive title, not the individual-contributor solutions work you target."}),
+]
+
+
+def _compile(pattern):
+    return re.compile(pattern, re.I)
+
+
+def build_rules(cfg=None):
+    """Turn the [alerts] config section into compiled rules. Returns (rules, problems).
+
+    cfg = {"main": {"pattern", "no_match_reason"},
+           "stretch": {"<name>": {"pattern", "reason", "unless", "enabled"}, ...}}
+
+    A stretch table named like a built-in rule (junior, clearance, agency, leadership) changes that rule, and
+    `enabled = false` turns it off. Any other name adds a rule after the built-ins, in the order written.
+    A pattern that does not compile is reported in problems and the rule it would have changed stays as it was,
+    so a typo in config never breaks an ingest."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    problems = []
+    stretch = [(name, dict(rule)) for name, rule in DEFAULT_STRETCH]
+    user = cfg.get("stretch")
+    if user is not None and not isinstance(user, dict):
+        problems.append("[alerts.stretch] must hold one table per rule, for example [alerts.stretch.junior]")
+        user = {}
+    for name, over in (user or {}).items():
+        if not isinstance(over, dict):
+            problems.append("[alerts.stretch.%s] must be a table" % name)
+            continue
+        cur = next((r for n, r in stretch if n == name), None)
+        new = dict(cur or {})
+        new.update({k: v for k, v in over.items() if k in ("pattern", "reason", "unless", "enabled")})
+        bad = False
+        for key in ("pattern", "unless"):
+            if new.get(key):
+                try:
+                    _compile(str(new[key]))
+                except re.error as e:
+                    problems.append("[alerts.stretch.%s] %s does not compile: %s" % (name, key, e))
+                    bad = True
+        if not new.get("pattern") and new.get("enabled", True) is not False:
+            problems.append("[alerts.stretch.%s] needs a pattern" % name)
+            bad = True
+        if bad:
+            continue
+        if cur is None:
+            stretch.append((name, new))
+        else:
+            cur.clear()
+            cur.update(new)
+    compiled = []
+    for name, r in stretch:
+        if r.get("enabled", True) is False:
+            continue
+        compiled.append({"name": name, "pattern": _compile(str(r["pattern"])),
+                         "unless": _compile(str(r["unless"])) if r.get("unless") else None,
+                         "reason": str(r.get("reason") or "Sent to Stretch by the '%s' title rule." % name)})
+    main = dict(DEFAULT_MAIN)
+    um = cfg.get("main")
+    if um is not None and not isinstance(um, dict):
+        problems.append("[alerts.main] must be a table with a pattern")
+        um = {}
+    if um and um.get("pattern"):
+        try:
+            _compile(str(um["pattern"]))
+            main = {"pattern": str(um["pattern"]), "no_match_reason": str(um.get("no_match_reason") or GENERIC_NO_MATCH)}
+        except re.error as e:
+            problems.append("[alerts.main] pattern does not compile: %s" % e)
+    elif um and um.get("no_match_reason"):
+        main["no_match_reason"] = str(um["no_match_reason"])
+    rules = {"stretch": compiled, "main": _compile(main["pattern"]), "no_match_reason": main["no_match_reason"]}
+    return rules, problems
+
+
+RULES, _ = build_rules()
+
+
+def configure(cfg=None):
+    """Set the active triage rules from the [alerts] config section. Returns the list of problems found."""
+    global RULES
+    RULES, problems = build_rules(cfg)
+    return problems
 
 
 def linkedin_job_id(*urls):
@@ -132,7 +233,7 @@ def parse_builtin(text, email_id="", subject=""):
             n += 1 if norm[j] else 0
             j += 1
         rest = words[j:]
-        pay = next((i for i, w in enumerate(rest) if w.startswith("$")), None)
+        pay = next((i for i, w in enumerate(rest) if w[:1] in CURRENCY), None)
         comp = " ".join(rest[pay:]) if pay is not None else ""
         where = " ".join(rest[:pay] if pay is not None else rest)
         seen.add(rid)
@@ -190,19 +291,15 @@ def parse_email(text, email_id="", subject=""):
 
 
 def triage(title):
-    """('main'|'stretch', reason). Title-only, so it is a sort order, not a judgment of fit."""
+    """('main'|'stretch', reason). Title-only, so it is a sort order, not a judgment of fit.
+    Stretch rules run first, in order; a title that passes them and matches the main pattern joins the queue."""
     t = title or ""
-    if JUNIOR.search(t):
-        return "stretch", "Entry-level or associate title. Kept in case the scope is bigger than the title."
-    if CLEARANCE.search(t):
-        return "stretch", "The title mentions a security clearance or classified work. Check you qualify before you apply."
-    if AGENCY.search(t):
-        return "stretch", "Looks like a staffing-agency post, not the employer's own listing. Find the real posting first."
-    if LEADERSHIP.search(t):
-        return "stretch", "Management or executive title, not the individual-contributor solutions work you target."
-    if TARGET.search(t):
+    for rule in RULES["stretch"]:
+        if rule["pattern"].search(t) and not (rule["unless"] and rule["unless"].search(t)):
+            return "stretch", rule["reason"]
+    if RULES["main"].search(t):
         return "main", ""
-    return "stretch", "The title does not name your target work (solutions, forward deployed, applied AI). Read the posting before you spend an application."
+    return "stretch", RULES["no_match_reason"]
 
 
 def default_source_label(item):

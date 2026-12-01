@@ -3,7 +3,7 @@
 import useSWR, { mutate } from "swr"
 import { toast } from "sonner"
 
-import type { FeedbackNote, Job, JobDetail, LibraryAnswer, Policy, Progress, Settings } from "@/lib/types"
+import type { FeedbackNote, Job, JobDetail, LibraryAnswer, Policy, ProfileInfo, Progress, Settings, SkillsInfo } from "@/lib/types"
 
 export class ApiError extends Error {
   constructor(
@@ -56,14 +56,19 @@ export function safeUrl(u: unknown): string {
 
 export const STATUSES = [
   "To apply",
+  "On hold",
   "Applied",
+  "Recruiter screen",
   "Next steps",
   "Interview scheduled",
   "Offer",
+  "No response",
   "Rejected",
   "Closed",
   "Withdrawn",
 ] as const
+// Past the application and still alive.
+export const MOVING: readonly string[] = ["Recruiter screen", "Next steps", "Interview scheduled", "Offer"]
 export type Status = (typeof STATUSES)[number]
 
 // GET /api/stats. Also carries the display settings (app name, brand, logo) the old
@@ -91,8 +96,11 @@ export interface Stats {
   streak: number
   funnel: [string, number][]
   upcoming: { ref: string; company: string; at: string }[]
-  followups: { ref: string; company: string; at: string }[]
+  // `at` is "" when the role has a next action but no follow-up date.
+  followups: { ref: string; company: string; at: string; next_action?: string }[]
   stale: { ref: string; company: string; date_applied: string }[]
+  // Applied roles move to "No response" after this many quiet days. 0 means off.
+  no_response_days?: number
   queued_to_apply?: number
   paused_to_apply?: number
   stretch_to_apply?: number
@@ -112,6 +120,8 @@ export const useSettings = () => useSWR<Settings>("/api/settings", fetcher)
 export const usePolicy = () => useSWR<Policy>("/api/company-policy", fetcher)
 export const useFeedback = () => useSWR<FeedbackNote[]>("/api/feedback", fetcher)
 export const useProgress = () => useSWR<Progress>("/api/progress", fetcher)
+export const useProfile = () => useSWR<ProfileInfo>("/api/profile", fetcher)
+export const useSkills = () => useSWR<SkillsInfo>("/api/skills", fetcher)
 
 // Display settings with the original UI's fallbacks.
 export function display(s: Stats | undefined) {

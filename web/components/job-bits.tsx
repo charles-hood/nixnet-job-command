@@ -14,10 +14,13 @@ import { cn } from "@/lib/utils"
 
 const STATUS_VARIANT: Record<Status, React.ComponentProps<typeof Badge>["variant"]> = {
   "To apply": "warning",
+  "On hold": "secondary",
   Applied: "info",
+  "Recruiter screen": "highlight",
   "Next steps": "highlight",
   "Interview scheduled": "success",
   Offer: "solid",
+  "No response": "muted",
   Rejected: "muted",
   Closed: "muted",
   Withdrawn: "muted",

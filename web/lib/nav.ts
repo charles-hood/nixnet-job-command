@@ -6,19 +6,21 @@ export const NAV = [
   { href: "/jobs", label: "pipeline", key: "3", also: ["/job", "/referrals"] },
   { href: "/progress", label: "progress", key: "4", also: [] as string[] },
   { href: "/answers", label: "answers", key: "5", also: [] as string[] },
-  { href: "/settings", label: "settings", key: "6", also: ["/identity", "/limits", "/feedback", "/data"] },
+  { href: "/settings", label: "settings", key: "6", also: ["/identity", "/rules", "/skills", "/limits", "/feedback", "/data"] },
 ] as const
 
 // Pages under Settings, in the order the hub lists them.
 export const SETTINGS_PAGES = [
   { href: "/identity", label: "1Password identity", blurb: "The identity that fills application forms, and the fields it holds." },
+  { href: "/rules", label: "Profile rules", blurb: "What may be said in an application, phrases never to use, and answers you have confirmed." },
+  { href: "/skills", label: "Agent skills", blurb: "What your coding agent can do with this app, and what to type to make it happen." },
   { href: "/limits", label: "Company limits", blurb: "Caps like “2 applications per 90 days”, and companies you’ve paused." },
   { href: "/data", label: "Data, import & API", blurb: "Add roles by hand, import JSON, export CSV, and the API your agents use." },
   { href: "/feedback", label: "Feedback", blurb: "Notes and ideas about the app, kept with your data." },
 ] as const
 
 // Every page the app has, for old #/ links.
-const ROUTES = ["/", "/queue", "/stretch", "/jobs", "/job", "/referrals", "/progress", "/answers", "/settings", "/identity", "/limits", "/feedback", "/data"]
+const ROUTES = ["/", "/queue", "/stretch", "/jobs", "/job", "/referrals", "/progress", "/answers", "/settings", "/identity", "/rules", "/skills", "/limits", "/feedback", "/data"]
 
 // The top-level tab a path belongs to.
 export function navFor(pathname: string) {

@@ -54,6 +54,15 @@ export interface HistoryEntry {
   actor: string
 }
 
+// A dated note on a role: what happened, in your or an agent's words.
+export interface ActivityEntry {
+  id: number
+  date: string
+  text: string
+  actor: string
+  ts?: string
+}
+
 export interface FormQuestion {
   label: string
   type?: string
@@ -92,6 +101,8 @@ export interface Job {
   interview_location?: string | null
   interview_notes?: string | null
   follow_up?: string | null
+  next_action?: string | null
+  hold_reason?: string | null
   closed_at?: string | null
   closed_reason?: string | null
   stretch?: Flag
@@ -110,6 +121,7 @@ export interface Job {
 
 export interface JobDetail extends Job {
   jd?: string | null
+  requirements?: string | null
   crawled_at?: string | null
   demo_idea?: string | null
   questions?: FormQuestion[]
@@ -117,6 +129,7 @@ export interface JobDetail extends Job {
   custom_answers?: CustomAnswers | Answer[] | null
   screenshots?: Screenshot[]
   history?: HistoryEntry[]
+  activity?: ActivityEntry[]
   saved_urls?: SavedUrl[]
   who_contacts?: Contact[]
   contacts_live?: boolean
@@ -126,6 +139,40 @@ export interface JobDetail extends Job {
   cover_letter?: string | null
   notes?: string | null
   feedback?: string | null
+}
+
+// GET /api/profile: what may be said in an application, and the answers already confirmed.
+export interface ProfileRule {
+  rule: string
+  never_say: string[]
+  added?: string
+  source: "profile.json" | "app" | string
+}
+export interface ProfileFact {
+  q: string
+  a: string
+  confirmed?: string
+  note?: string
+  source: "profile.json" | "app" | string
+}
+export interface ProfileInfo {
+  profile: Record<string, unknown>
+  rules: ProfileRule[]
+  facts: ProfileFact[]
+  example_profile: boolean
+}
+
+// GET /api/skills
+export interface Skill {
+  name: string
+  summary: string
+  when: string
+  kind: "find" | "prepare" | "tool"
+  path: string
+}
+export interface SkillsInfo {
+  skills: Skill[]
+  dir: string
 }
 
 // GET /api/answers

@@ -196,5 +196,43 @@
       "Add variants only when a form cannot accept your default name.",
       "Click the first field of an application and let 1Password fill it. You still review and submit."
     ]
-  }
+  },
+  "rules": [
+    {
+      "rule": "Use only facts from this profile, the resume, or what Alex says in the conversation. Never invent a date, a title, an employer, a qualification or a number.",
+      "added": "2026-01-05"
+    },
+    {
+      "rule": "Describe the work plainly. No inflated labels.",
+      "never_say": [
+        "thought leader",
+        "guru",
+        "rockstar",
+        "ninja"
+      ],
+      "added": "2026-01-05"
+    },
+    {
+      "rule": "Leave voluntary demographic questions unanswered, and ask before accepting terms, declarations or consent to data processing.",
+      "added": "2026-01-05"
+    }
+  ],
+  "facts": [
+    {
+      "q": "Authorized to work in the United States",
+      "a": "Yes",
+      "confirmed": "2026-01-05"
+    },
+    {
+      "q": "Requires visa sponsorship now or in the future",
+      "a": "No",
+      "confirmed": "2026-01-05"
+    },
+    {
+      "q": "Notice period",
+      "a": "Two weeks",
+      "confirmed": "2026-01-05",
+      "note": "Example only. Ask again when a form wants a start date."
+    }
+  ]
 }

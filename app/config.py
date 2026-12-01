@@ -76,6 +76,25 @@ def _split_array(inner):
     return [i.strip() for i in items if i.strip()]
 
 
+_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
+def _unescape(s):
+    """Backslash escapes of a TOML basic string (the common ones). An unknown escape is kept as written."""
+    if "\\" not in s:
+        return s
+    out, i = [], 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "\\" and i + 1 < len(s) and s[i + 1] in _ESCAPES:
+            out.append(_ESCAPES[s[i + 1]])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _parse_toml(text):
     """Minimal TOML reader for our config subset. Uses tomllib when available."""
     try:
@@ -112,8 +131,10 @@ def _parse_toml_fallback(text):
             for item in _split_array(inner):
                 items.append(item.strip('"').strip("'"))
             val = items
-        elif (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
-            val = v[1:-1]
+        elif v.startswith('"') and v.endswith('"') and len(v) >= 2:
+            val = _unescape(v[1:-1])   # a basic string: backslash escapes apply, as in tomllib
+        elif v.startswith("'") and v.endswith("'") and len(v) >= 2:
+            val = v[1:-1]              # a literal string: taken as written (the easy way to write a regex)
         else:
             try:
                 val = int(v)
@@ -256,6 +277,10 @@ class Config:
             or g("db_file")
             or "njc.db"
         )
+        # Where "export to Markdown" writes one file per role. Inside the data directory unless you name a folder.
+        self.markdown_dir = os.path.expanduser(
+            os.environ.get("NJC_MARKDOWN_DIR") or g("markdown_dir") or os.path.join(self.data_dir, "markdown")
+        )
         seed_default = os.path.join(root, "seed", "example_seed.json")
         seed_raw = (
             os.environ.get("NJC_SEED")
@@ -327,6 +352,11 @@ class Config:
             or self.profile.get("daily_goal")
             or 5
         )
+        # Applied roles with nothing heard for this many days move to "No response". 0 (the default) turns it off.
+        try:
+            self.no_response_days = max(0, int(os.environ.get("NJC_NO_RESPONSE_DAYS") or g("no_response_days") or 0))
+        except (TypeError, ValueError):
+            self.no_response_days = 0
         fit = g("fit") or self.profile.get("fit") or {}
         if not isinstance(fit, dict):
             fit = {}
@@ -336,6 +366,9 @@ class Config:
             "kinds": _as_list(fit.get("kinds")),
             "notes": fit.get("notes") or "",
         }
+        # Title rules for job-alert triage. None means "use the built-in rules"; see alerts.configure().
+        alerts = g("alerts")
+        self.alerts = alerts if isinstance(alerts, dict) else None
         self.min_python = (3, 9)
 
     def require_python(self):

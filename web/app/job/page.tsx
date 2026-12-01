@@ -46,7 +46,9 @@ const TRACKING: [keyof JobDetail, string, FieldKind, string?][] = [
   ["interview_minutes", "Interview length (min)", "number"],
   ["interview_with", "Interviewer(s)", "text"],
   ["interview_location", "Zoom / Meet / place", "text"],
+  ["next_action", "Next action", "text", "Chase the recruiter, send the portfolio…"],
   ["follow_up", "Follow-up date", "date"],
+  ["hold_reason", "On hold because", "text", "The blocker, and what would clear it"],
   ["contacts", "Recruiter / contacts", "textarea", "Name, role, email"],
   ["onepassword_identity", "1Password Identity", "text"],
   ["resume_version", "Resume used", "text"],
@@ -112,6 +114,59 @@ function Tracking({ job }: { job: JobDetail }) {
             <span className="text-sm text-muted-foreground">Set an interview time to get the Google Calendar link and .ics.</span>
           )}
         </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ---------- Activity: dated notes on what happened. Added, never edited or deleted. ---------- */
+function Activity({ job }: { job: JobDetail }) {
+  const today = () => new Date().toLocaleDateString("en-CA") // YYYY-MM-DD in local time
+  const [text, setText] = React.useState("")
+  const [date, setDate] = React.useState(today)
+  const log = job.activity ?? []
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!text.trim()) return
+    await api("/api/jobs/" + encodeURIComponent(job.ref) + "/activity", { method: "POST", body: { text: text.trim(), date } })
+    setText("")
+    setDate(today())
+    toast("Added to activity")
+    await refreshAll()
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">Activity</CardTitle>
+        <CardDescription>What happened, and when: a call, a reply, a take-home sent.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <form onSubmit={add} className="flex flex-col gap-2">
+          <Textarea
+            aria-label="What happened"
+            placeholder="Recruiter called, wants a salary range by Friday"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input aria-label="Date" type="date" className="w-auto" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Button type="submit" variant="outline" disabled={!text.trim()}>
+              Add
+            </Button>
+          </div>
+        </form>
+        {log.length ? (
+          <ul className="flex flex-col gap-2 text-sm">
+            {log.map((a) => (
+              <li key={a.id}>
+                <b className="font-mono text-xs">{a.date}</b> <span className="whitespace-pre-wrap">{a.text}</span>{" "}
+                {a.actor !== "web" && <Badge variant="secondary">{a.actor}</Badge>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing logged yet.</p>
+        )}
       </CardContent>
     </Card>
   )
@@ -278,6 +333,7 @@ function JobView({ job }: { job: JobDetail }) {
   const setStatus = async (s: string) => {
     await patchJob(job.ref, { status: s }, "Status: " + s)
     if (s === "Interview scheduled" && !job.interview_at) toast("Set the interview time below for the calendar link")
+    if (s === "On hold" && !job.hold_reason) toast("Say what is blocking it under “On hold because”, in Tracking")
   }
   const saveAnswer = async (i: number, text: string) => {
     const next = answers.map((a) => ({ ...a }))
@@ -340,6 +396,27 @@ function JobView({ job }: { job: JobDetail }) {
             <span>
               <b>Closed</b> {job.closed_at ? job.closed_at.replace("T", " ") + d.tzLabel : ""}: {job.closed_reason || "Closed"}. Use
               Undo if that was a mistake.
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {job.status === "On hold" && (
+        <Alert variant="warning">
+          <AlertDescription>
+            <span>
+              <b>On hold</b>: {job.hold_reason || "no blocker recorded yet. Add one under “On hold because”, in Tracking."} It is
+              out of the apply queue, not closed.
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
+      {job.next_action && (
+        <Alert>
+          <AlertDescription>
+            <span>
+              <b>Next action</b>: {job.next_action}
+              {job.follow_up ? " · by " + job.follow_up : ""}
             </span>
           </AlertDescription>
         </Alert>
@@ -464,9 +541,15 @@ function JobView({ job }: { job: JobDetail }) {
               <CardTitle className="text-lg">Why it fits</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              <p>{job.fit_notes}</p>
+              <p className="whitespace-pre-wrap">{job.fit_notes}</p>
+              {job.requirements && (
+                <div className="text-sm">
+                  <b>Requirements:</b>
+                  <div className="whitespace-pre-wrap text-foreground/85">{job.requirements}</div>
+                </div>
+              )}
               {job.gaps && (
-                <p className="text-sm">
+                <p className="text-sm whitespace-pre-wrap">
                   <b>Gaps to address:</b> {job.gaps}
                 </p>
               )}
@@ -512,6 +595,7 @@ function JobView({ job }: { job: JobDetail }) {
 
         <div className="flex flex-col gap-3.5">
           <Tracking job={job} />
+          <Activity job={job} />
           <SavedLinks job={job} />
           <Screenshots job={job} />
           <Card>
